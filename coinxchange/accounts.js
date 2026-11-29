@@ -52,6 +52,7 @@ async function startAccounts({ url, key }) {
   let client;
   let photoStore;
   let founderDashboard;
+  let advertising;
   let user = null;
   let items = [];
   let tracked = [];
@@ -65,6 +66,9 @@ async function startAccounts({ url, key }) {
   const authFormIds = new Set(['signInForm', 'createAccountForm', 'confirmEmailForm', 'recoveryForm', 'otpRecoveryForm', 'resetPasswordForm']);
   let editingId = null;
   const recoveryRequested = new URL(location.href).searchParams.get('account') === 'recovery';
+  // Returning from billing only chooses a screen. All subscription state is
+  // fetched from the authenticated server; a success query is never proof of payment.
+  let advertisingReturn = ['success', 'canceled', 'manage'].includes(new URL(location.href).searchParams.get('advertising'));
   let recovery = false;
   let recoveryUserId = null;
   let callbackFailed = false;
@@ -113,10 +117,11 @@ async function startAccounts({ url, key }) {
   };
 
   restoreGuest();
-  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }] = await Promise.all([
+  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }, { createAdvertising }] = await Promise.all([
     import('./vendor/supabase.js'),
     import('./collection-photos.js'),
-    import('./founder-dashboard.js')
+    import('./founder-dashboard.js'),
+    import('./advertising.js')
   ]);
   client = createClient(url, key, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -124,6 +129,7 @@ async function startAccounts({ url, key }) {
   });
   photoStore = createPhotoStore(client);
   founderDashboard = createFounderDashboard(client);
+  advertising = createAdvertising(client, { supabaseUrl: url, publicKey: key });
   attachForms();
 
   // Keep this listener synchronous. All provider calls happen after it returns.
@@ -201,6 +207,7 @@ async function startAccounts({ url, key }) {
   function clearPrivateView() {
     photoStore?.clear();
     founderDashboard?.clear();
+    advertising?.clear();
     window.coinxchangeClearPhotoDraft?.();
     user = null;
     items = [];
@@ -251,6 +258,15 @@ async function startAccounts({ url, key }) {
       if (recovery) showRecovery();
       await loadAccount(epoch);
       if (epoch !== generation) return;
+      if (advertisingReturn && loaded && !recovery && !recoveryRequested && !arrivedWithCode && !arrivedWithError) {
+        advertisingReturn = false;
+        window.go('member');
+        const returnUrl = new URL(location.href);
+        returnUrl.searchParams.delete('advertising');
+        if (returnUrl.hash === '#member') returnUrl.hash = '';
+        history.replaceState(history.state, '', returnUrl);
+        return;
+      }
       if (!recovery && ['SIGNED_IN', 'INITIAL_SESSION'].includes(event) &&
           (!byId('accountScreen').hidden || !byId('welcomeScreen').hidden)) {
         window.go('member');
@@ -275,6 +291,7 @@ async function startAccounts({ url, key }) {
     const ticket = { generation: epoch, owner, promise: null };
     accountLoad = ticket;
     founderDashboard?.clear();
+    advertising?.clear();
     loaded = false;
     byId('profileForm').querySelector('button').disabled = true;
     ticket.promise = (async () => {
@@ -305,6 +322,7 @@ async function startAccounts({ url, key }) {
         byId('homeStorageLabel').textContent = 'Saved to your account';
         status(byId('profileForm'), '');
         void founderDashboard.load();
+        void advertising.load();
       } catch {
         if (epoch !== generation || user?.id !== owner) return;
         loaded = false;
