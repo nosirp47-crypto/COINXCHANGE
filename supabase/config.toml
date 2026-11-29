@@ -1,0 +1,11 @@
+# Billing validates the member bearer token with Auth.getUser. The public event
+# endpoint uses signed, short-lived ad tokens; webhooks use Stripe signatures.
+# Supabase publishable keys are not JWTs, so gateway JWT validation is not used.
+[functions.advertising-billing]
+verify_jwt = false
+
+[functions.advertising-events]
+verify_jwt = false
+
+[functions.advertising-webhook]
+verify_jwt = false

@@ -540,16 +540,24 @@ for (const feedId of ['socialFeed','homeFeed']) {
 const adSlot = document.createElement('aside');
 adSlot.id = 'coinxchangeAdSlot';
 adSlot.setAttribute('aria-label', 'Advertisement placement');
-adSlot.innerHTML = '<span class="tiny">ADVERTISEMENT SPACE</span>' +
-  '<p>Collector-friendly sponsors and promotions may appear here in a future release.</p>' +
-  '<span class="tiny">No paid ads or tracking are active.</span>';
+adSlot.innerHTML = '<div data-ad-creative><span class="tiny">ADVERTISEMENT SPACE</span>' +
+  '<p>A place for collector-friendly businesses.</p></div>' +
+  '<button type="button" class="textbtn" data-advertise>Advertise here</button>';
+adSlot.querySelector('[data-advertise]').addEventListener('click', () => {
+  const signedIn = Boolean(window.coinxchangeAccounts?.signedIn);
+  window.go(signedIn ? 'member' : 'create-account');
+  if (signedIn) document.getElementById('advertiserTitle')?.focus();
+});
 document.getElementById('home').querySelector('.hero').after(adSlot);
 const styles = document.createElement('style');
 styles.textContent = '.coin-research-panel,.coin-photo-save{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}' +
  '.coin-research-panel label,.coin-photo-save label{display:block;margin:8px 0}' +
  '.coin-reference-links{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}' +
  '#coinxchangeAdSlot{border:1px dashed var(--line);border-radius:14px;margin:18px 0;padding:14px 20px;text-align:center;background:var(--panel)}' +
- '#coinxchangeAdSlot p{margin:6px 0}';
+ '#coinxchangeAdSlot p{margin:6px 0}#coinxchangeAdSlot [data-ad-creative]{overflow-wrap:anywhere}' +
+ '#coinxchangeAdSlot [data-advertise]{margin-top:10px;min-height:44px}' +
+ '#coinxchangeAdSlot .ad-headline{display:inline-block;color:var(--gold2);font-size:1.15rem;font-weight:700;padding:6px 0}' +
+ '#coinxchangeAdSlot .ad-business{color:var(--muted);font-size:.9rem}';
 document.head.append(styles);
 
 renderMarket();

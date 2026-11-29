@@ -2,7 +2,7 @@ name: Verify accounts and existing website
 
 on:
   push:
-    branches: [main, 'phase3/**', 'preview/**', staging-accounts-recovery, 'fix/**']
+    branches: [main, 'phase3/**', 'preview/**', staging-accounts-recovery, 'fix/**', 'feat/**']
   pull_request:
   workflow_dispatch:
 
@@ -44,6 +44,9 @@ jobs:
       - name: Check founder-only member counts
         id: founder
         run: npm run test:founder
+      - name: Check advertising authorization, metrics, and payment reconciliation
+        id: advertising
+        run: npm run test:advertising
       - name: Install test browsers
         run: npx playwright install --with-deps chromium webkit
       - name: Test accounts and guest website
@@ -60,6 +63,7 @@ jobs:
           DATABASE_RESULT: ${{ steps.database.outcome }}
           PHOTOS_RESULT: ${{ steps.photos.outcome }}
           FOUNDER_RESULT: ${{ steps.founder.outcome }}
+          ADVERTISING_RESULT: ${{ steps.advertising.outcome }}
           BROWSER_RESULT: ${{ steps.browser.outcome }}
           DEPLOYMENT_ROOT_RESULT: ${{ steps.deployment_root.outcome }}
         run: node scripts/write-verification-summary.mjs
