@@ -53,6 +53,7 @@ async function startAccounts({ url, key }) {
   let photoStore;
   let founderDashboard;
   let advertising;
+  let sharedCommunity;
   let user = null;
   let items = [];
   let tracked = [];
@@ -117,11 +118,12 @@ async function startAccounts({ url, key }) {
   };
 
   restoreGuest();
-  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }, { createAdvertising }] = await Promise.all([
+  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }, { createAdvertising }, { createSharedCommunity }] = await Promise.all([
     import('./vendor/supabase.js'),
     import('./collection-photos.js'),
     import('./founder-dashboard.js'),
-    import('./advertising.js')
+    import('./advertising.js'),
+    import('./shared-community.js')
   ]);
   client = createClient(url, key, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -130,6 +132,7 @@ async function startAccounts({ url, key }) {
   photoStore = createPhotoStore(client);
   founderDashboard = createFounderDashboard(client);
   advertising = createAdvertising(client, { supabaseUrl: url, publicKey: key });
+  sharedCommunity = createSharedCommunity(client);
   attachForms();
 
   // Keep this listener synchronous. All provider calls happen after it returns.
@@ -208,6 +211,7 @@ async function startAccounts({ url, key }) {
     photoStore?.clear();
     founderDashboard?.clear();
     advertising?.clear();
+    sharedCommunity?.clear();
     window.coinxchangeClearPhotoDraft?.();
     user = null;
     items = [];
@@ -323,6 +327,7 @@ async function startAccounts({ url, key }) {
         status(byId('profileForm'), '');
         void founderDashboard.load();
         void advertising.load();
+        sharedCommunity.load(owner);
       } catch {
         if (epoch !== generation || user?.id !== owner) return;
         loaded = false;
@@ -842,7 +847,7 @@ async function startAccounts({ url, key }) {
       '<div class="card account-profile"><h2>Your profile</h2><form id="profileForm"><label for="profileName">Display name</label><input class="field" id="profileName" autocomplete="nickname" minlength="1" maxlength="40" required>' +
       '<button class="btn" type="submit" disabled>Save profile</button><p class="account-status tiny" role="status" aria-live="polite"></p></form>' +
       '<div class="actions"><button id="retryAccount" class="btn secondary" type="button">Retry account data</button><button id="signOut" class="btn secondary" type="button">Sign Out</button></div></div>' +
-      '<p class="tiny">Your profile, collection, and watchlist are private to your account. Community discussions remain a local demonstration on this device.</p>';
+      '<p class="tiny">Your profile, collection, and watchlist are private to your account. Shared Community posts are visible to signed-in members.</p>';
     byId('mainContent').querySelector('.foot').before(member);
     byId('retryAccount').onclick = async () => {
       if (!user) {

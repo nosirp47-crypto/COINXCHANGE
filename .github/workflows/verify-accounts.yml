@@ -2,7 +2,7 @@ name: Verify accounts and existing website
 
 on:
   push:
-    branches: [main, 'phase3/**', 'preview/**', staging-accounts-recovery, 'fix/**', 'feat/**']
+    branches: [main, 'phase3/**', 'preview/**', staging-accounts-recovery, 'fix/**', 'feat/**', 'dev/staging-launch-readiness-20261204']
   pull_request:
   workflow_dispatch:
 
@@ -44,6 +44,8 @@ jobs:
       - name: Check founder-only member counts
         id: founder
         run: npm run test:founder
+      - name: Check Shared Community permissions and lifecycle
+        run: node scripts/test-shared-community.mjs
       - name: Check advertising authorization, metrics, and payment reconciliation
         id: advertising
         run: npm run test:advertising
