@@ -496,7 +496,9 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
       if (error) throw error;
       const destination = httpsUrl(data?.url);
       const host = action === 'checkout' ? 'checkout.stripe.com' : 'billing.stripe.com';
-      if (!destination || destination.hostname !== host || destination.port || destination.hash) throw new Error('Billing unavailable.');
+      // Stripe Checkout uses the URL fragment to initialize its hosted session.
+      if (!destination || destination.hostname !== host || destination.port ||
+          (action === 'portal' && destination.hash)) throw new Error('Billing unavailable.');
       window.location.assign(destination.href);
     } catch {
       if (epoch === generation && active) message('Billing could not be opened. Please refresh and try again.', true);

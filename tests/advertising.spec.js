@@ -253,6 +253,14 @@ test('sign-out ignores a delayed checkout redirect', async ({ page }) => {
   await expect(page).toHaveURL(/\/advertising-harness$/);
 });
 
+test('Stripe Checkout navigation preserves the session fragment', async ({ page }) => {
+  const url = 'https://checkout.stripe.com/c/pay/cs_test_fixture#session-fragment';
+  await page.route('https://checkout.stripe.com/**', route => route.fulfill({ body: 'Test Checkout' }));
+  await harness(page, { dashboard: { ...dashboard, campaign }, billingResponse: { url } });
+  await page.locator('[data-ad-checkout]').click();
+  await expect(page).toHaveURL(url);
+});
+
 test('billing redirects must use the expected Stripe host', async ({ page }) => {
   await harness(page, { dashboard: { ...dashboard, campaign } });
   await page.locator('[data-ad-checkout]').click();
