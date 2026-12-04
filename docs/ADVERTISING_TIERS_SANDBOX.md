@@ -59,12 +59,19 @@ with API version `2025-03-31.basil` and the events in the
 [billing guide](ADVERTISING_SETUP.md). Enter confidential values directly in
 Supabase. Cloudflare Pages needs only the public browser key and Node version
 above. Provision founder review using the verified staging Auth UUID in the
-existing allowlist. The staging allowlist was empty at deployment.
+existing allowlist. The earlier hosted smoke test reported founder access; do not re-provision it without verifying a change.
 
 After frontend deployment and configuration, verify an emailed reset code in a
 second browser with separate storage. Verify photo bytes on a second device
 and photo/account isolation with a second account. With disposable test
 campaigns approved by the founder, complete Checkout at each price and verify
 webhook entitlement, duplicate checkout, renewal, payment failure, and
-period-end cancellation. The three test tiers share the existing placement and
-reporting behavior, which the UI discloses. Live tier sales remain disabled.
+period-end cancellation. Live tier sales remain disabled. Confirm the exact
+approved staging build and preserve the earlier Bronze test subscription.
+
+
+## Homepage rotation and report prototype
+
+The existing homepage placement now uses server-selected priority in mixed eligible inventory: Bronze standard, Silver increased rotation and a Featured sponsor label, and Gold highest priority plus a Premium sponsor label. The relative selection weights are internal for sandbox checks, not an impression guarantee. The badge on the public ad is separate from the free Founding Business Partner badge and directory listing. This change does not implement promoted positions in the business directory; if the featured-listing benefit is intended to include that directory, verify it before live sales.
+
+The additive migration `20261204064106_advertising_tier_benefits` must precede deployment of these sandbox functions. Do not reapply the earlier advertising baseline on the staging project. A freshly verified Stripe event records its tier; existing subscriptions and historical metrics are not assigned a guessed tier. Bronze sees 30-day totals, and Silver and Gold retain the detailed UTC daily counts. Existing impression visibility, signed-click and dedupe rules are unchanged. This prototype introduces no placement-level, historical impression or conversion guarantees and does not enable live sales.

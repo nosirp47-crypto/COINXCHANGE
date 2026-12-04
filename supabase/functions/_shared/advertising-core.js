@@ -2,11 +2,11 @@
 export const STRIPE_VERSION = '2025-03-31.basil';
 const STAGING_SITE_ORIGIN = 'https://coinxchange-staging.pages.dev';
 const STAGING_SUPABASE_ORIGIN = 'https://uyccxknjcugtvgoiukoh.supabase.co';
-const TIER_TEST_NOTICE = 'Stripe test subscription. All tiers use the same staging placement and reporting.';
+const TIER_TEST_NOTICE = 'Stripe test subscription. ';
 const TIERS = Object.freeze([
-  { tier: 'bronze', name: 'Bronze', amount: 1999, benefits: TIER_TEST_NOTICE },
-  { tier: 'silver', name: 'Silver', amount: 4999, benefits: TIER_TEST_NOTICE },
-  { tier: 'gold', name: 'Gold', amount: 9999, benefits: TIER_TEST_NOTICE }
+  { tier: 'bronze', name: 'Bronze', amount: 1999, benefits: TIER_TEST_NOTICE + 'Standard homepage rotation and basic reporting.' },
+  { tier: 'silver', name: 'Silver', amount: 4999, benefits: TIER_TEST_NOTICE + 'Increased homepage rotation, Featured sponsor label, and daily reporting.' },
+  { tier: 'gold', name: 'Gold', amount: 9999, benefits: TIER_TEST_NOTICE + 'Highest homepage rotation priority, Premium sponsor label, and daily reporting.' }
 ].map(Object.freeze));
 const validPriceId = value => typeof value === 'string' && /^price_[A-Za-z0-9]+$/.test(value);
 export const TOKEN_LIFETIME_SECONDS = 600;

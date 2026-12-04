@@ -114,7 +114,8 @@ function initializePublicPlacement(configuration) {
       if (!clickUrl || clickUrl.origin !== endpoint.origin || clickUrl.pathname !== endpoint.pathname ||
         !clickUrl.search || clickUrl.hash) return;
 
-      const label = element('span', 'Sponsored', 'tiny');
+      const label = element('span', result.ad.recognition === 'premium' ? 'Sponsored · Premium' :
+        result.ad.recognition === 'featured' ? 'Sponsored · Featured' : 'Sponsored', 'tiny');
       const business = element('p', result.ad.business_name, 'ad-business');
       const headline = element('a', result.ad.headline, 'ad-headline');
       headline.href = clickUrl.href;
@@ -211,6 +212,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
         <div><dt>Campaign review</dt><dd data-ad-review>Not submitted</dd></div>
         <div><dt>Ad display</dt><dd data-ad-display>Not started</dd></div>
         <div><dt>Subscription</dt><dd data-ad-billing>Not started</dd></div>
+        <div data-ad-current-tier-row hidden><dt>Current plan</dt><dd data-ad-current-tier></dd></div>
         <div><dt>Paid through</dt><dd data-ad-paid>—</dd></div>
       </dl>
       <p class="ad-intro" data-ad-review-note></p>
@@ -333,6 +335,9 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     find('[data-ad-review-note]').textContent = '';
     find('[data-ad-renewal]').textContent = '';
     find('[data-ad-daily]').replaceChildren();
+    find('[data-ad-current-tier-row]').hidden = true;
+    find('[data-ad-current-tier]').textContent = '';
+    find('[data-ad-daily]').closest('table').hidden = true;
     queue.replaceChildren();
     reviewStatus.textContent = '';
     controls();
@@ -340,6 +345,10 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
 
   function renderDashboard() {
     const { campaign, billing, metrics } = dashboard;
+    const tier = ['bronze', 'silver', 'gold'].includes(billing.tier) ? billing.tier : null;
+    find('[data-ad-current-tier-row]').hidden = !tier;
+    find('[data-ad-current-tier]').textContent = tier ? readableStatus(tier) : '';
+    find('[data-ad-daily]').closest('table').hidden = tier === 'bronze';
     fieldNames.forEach(name => { form.elements.namedItem(name).value = campaign?.[name] || ''; });
     save.textContent = campaign ? 'Save and submit for review' : 'Submit for review';
     renderPlans();

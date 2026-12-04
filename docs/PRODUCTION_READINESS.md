@@ -59,9 +59,10 @@ and [Google-certified CMP requirements](https://support.google.com/adsense/answe
 - Bronze staging verified the $19.99 test checkout, activation, period-end
   cancellation, sponsored display, and one view plus one click. Staging pricing
   was visible for all three tiers.
-- Three-tier live checkout is deliberately disabled in the code. All sandbox
-  tiers currently use the same placement and reporting. Stripe catalog copy
-  has described additional benefits. Confirm the actual entitlement and copy
-  for each tier and review the resulting implementation before enabling live sales.
+- Three-tier live checkout remains disabled. The integrated candidate adds
+  relative homepage rotation, sponsor labels and tier-specific reporting.
+  Verify the candidate and approved Stripe catalog copy on staging before
+  enabling live sales. A promoted position in the separate business directory
+  is not implemented by the featured sponsor label.
 - Owner approval is required for production merge, publication, migration,
   live Stripe configuration and AdSense activation. Keep credentials private.

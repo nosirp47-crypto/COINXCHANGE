@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac, webcrypto } from 'node:crypto';
 import test from 'node:test';
-import { createAdvertisingHandlers } from '../supabase/functions/_shared/advertising-handlers.js';
+import { createAdvertisingHandlers, selectHomepageSponsor } from '../supabase/functions/_shared/advertising-handlers.js';
 
 globalThis.crypto ||= webcrypto;
 
@@ -100,7 +100,7 @@ function harness(options = {}) {
       state.context.customer_id = parameters.p_customer_id;
       return parameters.p_customer_id;
     }
-    if (name === 'ad_sync_subscription') {
+    if (['ad_sync_subscription','ad_sync_subscription_tier'].includes(name)) {
       if (state.syncedEvents.has(parameters.p_event_id)) return false;
       state.syncedEvents.add(parameters.p_event_id);
       return true;
@@ -799,12 +799,32 @@ test('tier-aware renewal grants paid time only for matching metadata and priced 
       h.state.latestSubscription = sub;
       const invoiceEvent = event({ type: 'invoice.paid', data: { object: sub.latest_invoice } });
       assert.equal((await body(await h.handlers.webhook(signedWebhook(invoiceEvent)))).applied, true);
-      const [sync] = rpcCalls(h, 'ad_sync_subscription');
+      const [sync] = rpcCalls(h, 'ad_sync_subscription_tier');
+      assert.equal(sync.parameters.p_tier, matches ? tier : null);
       assert.equal(sync.parameters.p_price_id, price);
       assert.equal(sync.parameters.p_status, matches ? 'active' : 'paused');
       assert.equal(sync.parameters.p_paid_through, matches ? new Date(END * 1000).toISOString() : null);
       assert.equal((await body(await h.handlers.webhook(signedWebhook(invoiceEvent)))).applied, false);
       await body(await billing(h, 'portal'));
     }
+  }
+});
+
+test('mixed home inventory gives Silver increased rotation and Gold the highest priority', () => {
+  const ads = ['bronze','silver','gold'].map(tier => ({ tier }));
+  const sequence = Array.from({ length: 6 }, (_, i) => selectHomepageSponsor(ads, (i + 0.5) / 6).tier);
+  assert.deepEqual(sequence, ['bronze','silver','silver','gold','gold','gold']);
+  assert.equal(selectHomepageSponsor(ads.slice(0, 1), 0.9).tier, 'bronze');
+});
+
+test('the server gives paid sponsors distinct recognition without exposing their billing data', async () => {
+  for (const [tier, recognition] of [['bronze', undefined], ['silver','featured'], ['gold','premium']]) {
+    const h = tierHarness();
+    h.state.candidates = [{ id: AD, tier, business_name: 'Fixture', headline: 'Coins', body: 'Ad',
+      destination_url: 'https://example.test/', billing_data: 'private' }];
+    const { ad } = await body(await events(h, 'serve'));
+    assert.equal(ad.recognition, recognition);
+    assert.ok(!('tier' in ad));
+    assert.ok(!('billing_data' in ad));
   }
 });

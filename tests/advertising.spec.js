@@ -401,3 +401,32 @@ test('the advertiser explicitly selects a tier before checkout and sends only it
   expect((await calls(page, 'advertising-billing')).filter(call => call.action === 'checkout'))
     .toEqual([{ name: 'advertising-billing', action: 'checkout', tier: 'silver' }]);
 });
+
+test('Bronze shows totals and Silver and Gold show daily reporting', async ({ page }) => {
+  const metrics = { impressions: 12, clicks: 3, daily: [{ day: '2026-12-01', impressions: 12, clicks: 3 }] };
+  await harness(page, { dashboard: { ...dashboard, campaign, metrics: { ...metrics, daily: [] },
+    billing: { ...billing, status: 'active', tier: 'bronze' } } });
+  const table = page.getByRole('table', { name: 'Daily ad activity · UTC' });
+  await expect(page.locator('[data-ad-current-tier]')).toHaveText('Bronze');
+  await expect(page.locator('[data-ad-impressions]')).toHaveText('12');
+  await expect(table).toHaveCount(0);
+  for (const tier of ['silver', 'gold']) {
+    await page.evaluate(({ tier, metrics }) => {
+      window.adState.dashboard.billing.tier = tier;
+      window.adState.dashboard.metrics = metrics;
+      return window.adView.load();
+    }, { tier, metrics });
+    await expect(table).toBeVisible();
+    await expect(table.locator('tbody')).toContainText('2026-12-01');
+    await expect(page.locator('[data-ad-impressions]')).toHaveText('12');
+  }
+});
+
+test('premium and featured labels disclose each creative as sponsored', async ({ page }) => {
+  for (const [recognition, label] of [['featured', 'Sponsored · Featured'], ['premium', 'Sponsored · Premium']]) {
+    await harness(page, { serve: { ...serve, ad: { ...serve.ad, recognition } } });
+    await expect(page.locator('[data-ad-creative]')).toContainText(label);
+    // Use a fresh document and route table for the next synthetic creative.
+    await page.unroute('**/advertising-harness');
+  }
+});
