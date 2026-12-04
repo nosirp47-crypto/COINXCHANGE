@@ -24,7 +24,7 @@ const ACCESS_TOKEN = 'local-test-only-confirmed-user-token';
 function configEnv(overrides = {}) {
   return {
     ADVERTISING_ENABLED: 'true',
-    ADVERTISING_SITE_URL: 'https://coinxchange-staging.pages.dev',
+    ADVERTISING_SITE_URL: 'https://staging-fixture.example.test',
     ADVERTISING_ALLOWED_ORIGINS: 'https://mycoinxchange.com, https://preview.example.test/',
     ADVERTISING_EVENT_SECRET: EVENT_SECRET,
     STRIPE_ADVERTISING_PRICE_ID: PRICE,
@@ -104,6 +104,33 @@ test('advertising stays disabled by default and without every required server se
   assert.equal(advertisingConfig(configEnv({ STRIPE_SECRET_KEY: 'rk_live_LocalFixtureOnly' })).liveMode, true);
 });
 
+test('hosted staging allows only its paired origin, distinct tiers and test credentials', () => {
+  const staging = {
+    SUPABASE_URL: 'https://uyccxknjcugtvgoiukoh.supabase.co',
+    ADVERTISING_SITE_URL: 'https://coinxchange-staging.pages.dev',
+    ADVERTISING_ALLOWED_ORIGINS: 'https://mycoinxchange.com',
+    STRIPE_ADVERTISING_BRONZE_PRICE_ID: 'price_Bronze',
+    STRIPE_ADVERTISING_SILVER_PRICE_ID: 'price_Silver',
+    STRIPE_ADVERTISING_GOLD_PRICE_ID: 'price_Gold',
+  };
+  const config = advertisingConfig(configEnv(staging));
+  assert.equal(config.enabled, true);
+  assert.deepEqual([...config.allowedOrigins], [staging.ADVERTISING_SITE_URL]);
+  assert.deepEqual(config.checkoutPlans.map(plan => plan.amount), [1999, 4999, 9999]);
+  for (const overrides of [
+    { STRIPE_SECRET_KEY: 'sk_live_LocalFixtureOnly' },
+    { SUPABASE_URL: 'https://other.example.test' },
+    { ADVERTISING_SITE_URL: 'https://mycoinxchange.com' },
+  ]) {
+    const rejected = advertisingConfig(configEnv({ ...staging, ...overrides }));
+    assert.equal(rejected.stripeKey, null);
+    assert.equal(rejected.enabled, false);
+  }
+  assert.equal(advertisingConfig(configEnv({
+    SUPABASE_URL: staging.SUPABASE_URL, ADVERTISING_SITE_URL: staging.ADVERTISING_SITE_URL,
+  })).enabled, false);
+});
+
 test('configuration rejects unsafe origins and malformed provider identifiers', () => {
   const rejected = {
     ADVERTISING_SITE_URL: 'https://example.test/subpath',
@@ -119,12 +146,12 @@ test('configuration rejects unsafe origins and malformed provider identifiers', 
   }
   const config = advertisingConfig(configEnv({ ADVERTISING_ALLOWED_ORIGINS:
     'https://valid.example.test/,http://insecure.example.test,https://wrong.example.test/path,https://valid.example.test/' }));
-  assert.deepEqual([...config.allowedOrigins].sort(), ['https://coinxchange-staging.pages.dev', 'https://valid.example.test']);
+  assert.deepEqual([...config.allowedOrigins].sort(), ['https://staging-fixture.example.test', 'https://valid.example.test']);
 });
 
 test('CORS accepts exact configured origins and does not accept suffixes or absent Origin', () => {
   const config = advertisingConfig(configEnv());
-  for (const value of ['https://coinxchange-staging.pages.dev', 'https://mycoinxchange.com', 'https://preview.example.test']) {
+  for (const value of ['https://staging-fixture.example.test', 'https://mycoinxchange.com', 'https://preview.example.test']) {
     assert.equal(allowedOrigin(request({ origin: value }), config), value);
   }
   for (const value of [undefined, 'null', 'http://mycoinxchange.com', 'https://mycoinxchange.com.evil.test',

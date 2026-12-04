@@ -86,7 +86,7 @@ try {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
     $$;
   `);
-  for (const migration of ['20261122000100_accounts_and_private_data.sql', '20261128074147_founder_signup_counts.sql', '20261129160321_monthly_advertising.sql']) {
+  for (const migration of ['20261122000100_accounts_and_private_data.sql', '20261128074147_founder_signup_counts.sql', '20261204051045_monthly_advertising.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   for (const [name, id] of Object.entries(ids)) {

@@ -1,8 +1,8 @@
 # Monthly advertising: setup and release guide
 
-Prepared November 29, 2026. This guide describes the implementation in this
-branch. It does not record a hosted migration, Stripe configuration, deployment,
-successful payment, or approval to release to production.
+See [Staging deployment](ADVERTISING_TIERS_SANDBOX.md) for the approved test
+catalog, applied migration, and Cloudflare settings. This guide covers the
+shared billing and operational behavior.
 
 ## 1. Current status and product rules
 
@@ -10,8 +10,8 @@ The branch implements a member advertising form, founder review, Stripe Checkout
 and subscription management, signed payment reconciliation, a sponsored text
 placement, and an advertiser metrics panel. Advertising sales and public serving
 remain disabled until the required configuration is supplied and
-`ADVERTISING_ENABLED` is exactly `true`. There is no default fee or invented
-Stripe price. The owner must choose the monthly amount and currency first.
+`ADVERTISING_ENABLED` is exactly `true`. The staging catalog uses the three approved USD monthly amounts. See the
+[staging catalog](ADVERTISING_TIERS_SANDBOX.md) for the required Stripe Price mappings.
 
 Each confirmed member account can have one text advertisement:
 
@@ -47,7 +47,7 @@ Publish this behavior and the selected monthly fee clearly before taking payment
 Implementation references:
 [payment rules](../supabase/functions/_shared/advertising-core.js),
 [request handlers](../supabase/functions/_shared/advertising-handlers.js),
-[database migration](../supabase/migrations/20261129160321_monthly_advertising.sql),
+[database migration](../supabase/migrations/20261204051045_monthly_advertising.sql),
 and [member and public UI](../coinxchange/advertising.js).
 
 ## 2. Configuration and secret placement
@@ -64,7 +64,7 @@ secret workflow. Keep secret files outside the repository and build output.
 | `ADVERTISING_ALLOWED_ORIGINS` | Optional comma-separated exact HTTPS origins for additional owned deployments. The site origin is always included. No wildcard or blanket allowance for Pages domains. |
 | `ADVERTISING_EVENT_SECRET` | Private, independently generated random secret of at least 32 characters for signing short-lived ad events. |
 | `STRIPE_SECRET_KEY` | Private Stripe test or live secret/restricted key for the corresponding environment. It must permit the customer, price, subscription, Checkout, invoice expansion, and billing portal operations used by the handlers. |
-| `STRIPE_ADVERTISING_PRICE_ID` | Actual `price_…` identifier for the approved monthly advertising price. |
+| `STRIPE_ADVERTISING_PRICE_ID` | Legacy single-plan Price ID, if an existing subscription requires reconciliation. The staging catalog uses the three tier-specific variables. |
 | `STRIPE_ADVERTISING_PORTAL_CONFIGURATION_ID` | Actual `bpc_…` identifier for the dedicated cancellation configuration described below. |
 | `STRIPE_WEBHOOK_SECRET` | Actual `whsec_…` signing secret for this project's Stripe webhook endpoint. A secret from a different endpoint or environment is not interchangeable. |
 | `SUPABASE_URL` | This project's HTTPS Supabase origin. Usually supplied by the Edge Functions environment; verify it identifies the intended project. |
@@ -93,9 +93,8 @@ Removing those credentials would obstruct cancellation or reconciliation.
 
 ### Price and portal
 
-Begin in Stripe test mode with a separate staging configuration. After the owner
-chooses the fee and currency, create an active recurring price satisfying every
-condition below:
+In Stripe test mode, use the three approved USD amounts in the staging guide.
+Each active recurring Price must meet these conditions:
 
 - One licensed unit, quantity `1`, using `per_unit` billing.
 - A monthly interval with `interval_count=1`.
@@ -182,7 +181,7 @@ are established; none of these hosted actions is implied by the source changes.
    unchecked baseline as applied.
 2. **Apply the reviewed additive migration once.** Use the approved staging
    migration workflow for
-   `20261129160321_monthly_advertising.sql` after resolving the history check.
+   `20261204051045_monthly_advertising.sql` after resolving the history check.
    Verify its private tables, triggers, public wrappers, function grants, and
    RLS protections. Keep `coinxchange_private` outside exposed Data API schemas.
    No permissive client table policy is required: the guarded RPCs are the

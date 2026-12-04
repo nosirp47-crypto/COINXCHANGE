@@ -1,9 +1,12 @@
 // Shared by the Edge Functions and local tests. No browser credentials or payment data live here.
 export const STRIPE_VERSION = '2025-03-31.basil';
+const STAGING_SITE_ORIGIN = 'https://coinxchange-staging.pages.dev';
+const STAGING_SUPABASE_ORIGIN = 'https://uyccxknjcugtvgoiukoh.supabase.co';
+const TIER_TEST_NOTICE = 'Stripe test subscription. All tiers use the same staging placement and reporting.';
 const TIERS = Object.freeze([
-  { tier: 'bronze', name: 'Bronze', amount: 1999, benefits: 'Standard rotation and basic reporting' },
-  { tier: 'silver', name: 'Silver', amount: 4999, benefits: 'Featured listing, increased rotation, and detailed reporting' },
-  { tier: 'gold', name: 'Gold', amount: 9999, benefits: 'Priority placement, homepage exposure, and premium recognition' }
+  { tier: 'bronze', name: 'Bronze', amount: 1999, benefits: TIER_TEST_NOTICE },
+  { tier: 'silver', name: 'Silver', amount: 4999, benefits: TIER_TEST_NOTICE },
+  { tier: 'gold', name: 'Gold', amount: 9999, benefits: TIER_TEST_NOTICE }
 ].map(Object.freeze));
 const validPriceId = value => typeof value === 'string' && /^price_[A-Za-z0-9]+$/.test(value);
 export const TOKEN_LIFETIME_SECONDS = 600;
@@ -37,9 +40,11 @@ function origin(value) {
 export function advertisingConfig(env) {
   const siteOrigin = origin(env.ADVERTISING_SITE_URL || '');
   const supabaseOrigin = origin(env.SUPABASE_URL || '');
+  const staging = supabaseOrigin === STAGING_SUPABASE_ORIGIN || siteOrigin === STAGING_SITE_ORIGIN;
   const allowedOrigins = new Set((env.ADVERTISING_ALLOWED_ORIGINS || '').split(',')
     .map(value => origin(value.trim())).filter(Boolean));
-  if (siteOrigin) allowedOrigins.add(siteOrigin);
+  if (staging) allowedOrigins.clear();
+  if (siteOrigin && (!staging || siteOrigin === STAGING_SITE_ORIGIN)) allowedOrigins.add(siteOrigin);
   const legacyPriceId = validPriceId(env.STRIPE_ADVERTISING_PRICE_ID) ? env.STRIPE_ADVERTISING_PRICE_ID : null;
   const configured = TIERS.map(tier => ({ ...tier, priceId: env[`STRIPE_ADVERTISING_${tier.tier.toUpperCase()}_PRICE_ID`] }));
   const tierMode = configured.some(tier => tier.priceId != null && tier.priceId !== '');
@@ -55,8 +60,10 @@ export function advertisingConfig(env) {
     ...(legacyPriceId ? [legacyPriceId] : [])])]);
   const portalId = /^bpc_[A-Za-z0-9]+$/.test(env.STRIPE_ADVERTISING_PORTAL_CONFIGURATION_ID || '')
     ? env.STRIPE_ADVERTISING_PORTAL_CONFIGURATION_ID : null;
-  const stripeKey = /^(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY || '')
+  const configuredStripeKey = /^(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY || '')
     ? env.STRIPE_SECRET_KEY : null;
+  const stripeKey = !staging || (supabaseOrigin === STAGING_SUPABASE_ORIGIN &&
+    siteOrigin === STAGING_SITE_ORIGIN && configuredStripeKey?.includes('_test_')) ? configuredStripeKey : null;
   const eventSecret = typeof env.ADVERTISING_EVENT_SECRET === 'string' && env.ADVERTISING_EVENT_SECRET.length >= 32
     ? env.ADVERTISING_EVENT_SECRET : null;
   const webhookSecret = /^whsec_[A-Za-z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET || '')
@@ -65,7 +72,7 @@ export function advertisingConfig(env) {
   // entitlements are implemented and reviewed. Existing billing management
   // and webhook reconciliation stay available even when sales are closed.
   const liveMode = stripeKey ? stripeKey.includes('_live_') : null;
-  const enabled = (!tierMode || liveMode === false) && env.ADVERTISING_ENABLED === 'true' && Boolean(siteOrigin && supabaseOrigin &&
+  const enabled = (!tierMode || liveMode === false) && (!staging || tierMode) && env.ADVERTISING_ENABLED === 'true' && Boolean(siteOrigin && supabaseOrigin &&
     checkoutPlans.length && portalId && stripeKey && eventSecret && webhookSecret && env.SUPABASE_SERVICE_ROLE_KEY);
   return Object.freeze({ siteOrigin, supabaseOrigin, allowedOrigins, legacyPriceId, tierMode, checkoutPlans, reconciliationPlans, priceIds, portalId,
     stripeKey, eventSecret, webhookSecret, enabled,
