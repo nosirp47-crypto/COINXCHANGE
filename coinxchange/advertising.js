@@ -379,7 +379,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     if (!campaign) message('Create your campaign below. Payment becomes available after approval.');
     else if (campaign.review_status === 'pending') message('Your campaign is awaiting review. Checkout becomes available after approval.');
     else if (campaign.review_status === 'rejected') message('Your campaign needs changes before approval. Read the review note and submit an updated ad.');
-    else message(price ? 'Your campaign is approved. Billing and performance below reflect the latest server update.' : 'Your campaign is approved. Monthly subscriptions are not available yet.');
+    else message((plans.length || monthlyPrice(plan)) ? 'Your campaign is approved. Billing and performance below reflect the latest server update.' : 'Your campaign is approved. Monthly subscriptions are not available yet.');
     controls();
   }
 
