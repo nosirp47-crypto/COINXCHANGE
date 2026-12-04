@@ -6,11 +6,18 @@ test('the actual publish root loads the Founder Edition and the intended account
   const errors = [];
   const missing = [];
   const outbound = [];
+  const adRequests = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => { if (response.status() >= 400) missing.push(response.url()); });
   await page.route('**/*', route => {
-    const url = new URL(route.request().url());
+    const req = route.request();
+    const url = new URL(req.url());
     if (url.origin === 'http://127.0.0.1:4174') return route.continue();
+    if (staging && url.href === 'https://uyccxknjcugtvgoiukoh.supabase.co/functions/v1/advertising-events') {
+      const headers = req.headers();
+      adRequests.push({ method: req.method(), body: req.postDataJSON(), cookie: headers.cookie, authorization: headers.authorization });
+      return route.fulfill({ json: { ad: null } });
+    }
     outbound.push(url.origin + url.pathname);
     return route.abort();
   });
@@ -38,5 +45,11 @@ test('the actual publish root loads the Founder Edition and the intended account
   }
   expect(missing).toEqual([]);
   expect(errors).toEqual([]);
-  expect(outbound, 'Loading an empty session must not send mail or require a backend request').toEqual([]);
+  expect(outbound, 'Loading an empty session must not contact Auth or other external endpoints').toEqual([]);
+  if (staging) {
+    await expect.poll(() => adRequests.length).toBe(2);
+    for (const request of adRequests) expect(request).toEqual({
+      method: 'POST', body: { action: 'serve' }, cookie: undefined, authorization: undefined
+    });
+  } else expect(adRequests).toEqual([]);
 });
