@@ -8,7 +8,7 @@ Confirm its project URL is `https://coinxchange-staging.pages.dev` before updati
 | Pages field | Value |
 | --- | --- |
 | Git repository | `nosirp47-crypto/COINXCHANGE` |
-| Branch for the base URL of the staging project | `dev/staging-launch-readiness-20261204` |
+| Branch for the base URL of the staging project | `dev/combined-staging-20261204` |
 | Framework preset | None |
 | Root directory | Repository root (leave the field blank if it defaults to the root) |
 | Build command | `npm ci && npm run build:staging` |
@@ -22,16 +22,16 @@ a build, configure the build and variables first. The source commit contains
 `[CF-Pages-Skip]` to prevent an automatic publish before configuration review.
 Trigger a staging deployment explicitly after the settings are in place. If
 this project uses Direct Upload, upload the contents of `dist/staging` built
-from the development branch with the public key above, after
+from the exact approved commit on the combined branch with the public key above, after
 `npm run check:staging -- --require-clean`. Verify the deployed
 `/build-info.json` reports the approved SHA, `sourceDirty: false`, and the staging
-project reference. Verify `/account-config.js` points to that same project.
+project reference. Verify `/account-config.js` points to that same project and the files match the manifest. A green run or manifest for the earlier Community branch does not validate the combined branch.
 
 ## Supabase and Stripe test environment
 
-Supabase staging has migration `20261204051045_monthly_advertising` and active
-version 1 of `advertising-billing`, `advertising-events`, and
-`advertising-webhook`. Keep the existing photo and email settings. In staging
+Confirm staging already has `20261204051045_monthly_advertising` and inspect the active
+versions of `advertising-billing`, `advertising-events`, and `advertising-webhook` before rollout.
+Keep the existing photo and email settings. In staging
 Auth, verify the existing recovery template renders the eight-digit code and
 the staging site and redirect URLs match the
 [recovery setup](CLOUDFLARE_EMAIL_SETUP.md).
@@ -61,14 +61,25 @@ Supabase. Cloudflare Pages needs only the public browser key and Node version
 above. Provision founder review using the verified staging Auth UUID in the
 existing allowlist. The earlier hosted smoke test reported founder access; do not re-provision it without verifying a change.
 
-After frontend deployment and configuration, verify an emailed reset code in a
-second browser with separate storage. Verify photo bytes on a second device
-and photo/account isolation with a second account. With disposable test
-campaigns approved by the founder, complete Checkout at each price and verify
-webhook entitlement, duplicate checkout, renewal, payment failure, and
-period-end cancellation. Live tier sales remain disabled. Confirm the exact
-approved staging build and preserve the earlier Bronze test subscription.
+After deployment, use two independent disposable ordinary members, one per
+browser context and Stripe sandbox customer, once hosted fixture creation is
+authorized. Server-side Auth admin creation with email confirmation is an
+option but does not test email delivery. Verify Community posts, replies,
+likes, owner-only deletion, signed-out denial, founder denial and private photo
+isolation. The earlier recovery and second-device photo smoke passed on the
+previous build; regressions on the combined build can use controlled test inboxes.
 
+With approved disposable campaigns, verify Silver and Gold Checkout, webhook
+entitlement, duplicate rejection and the detailed reports. For eligible
+disposable sandbox customers, use Stripe Billing simulations for renewal and
+failed payment, checking the Stripe invoice and reconciled entitlement. Confirm
+eligibility first: finishing a simulation can delete its associated sandbox
+objects. Preserve the existing Bronze subscription and its scheduled cancellation;
+do not simulate or cancel it early. Unclassified existing subscriptions keep
+standard rotation. Bronze totals-only reporting needs an independent fixture
+or a fresh matching event; replaying a recorded webhook cannot populate the
+tier. Verify period-end cancellation remains available with sales disabled.
+Live tier sales remain disabled.
 
 ## Homepage rotation and report prototype
 
