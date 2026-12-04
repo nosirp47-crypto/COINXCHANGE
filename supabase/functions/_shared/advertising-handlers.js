@@ -65,13 +65,25 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
     }
   }
 
-  async function configuredPlan(service) {
-    const price = mode(await service.stripe('GET', `/prices/${config.priceId}`), config);
-    if (price.id !== config.priceId) throw unavailable();
+  async function validatedPlan(service, selection) {
+    const price = mode(await service.stripe('GET', `/prices/${selection.priceId}`), config);
+    if (price.id !== selection.priceId) throw unavailable();
     const plan = validatePrice(price);
+    if (!selection.tier) return plan;
+    if (plan.currency !== 'usd' || plan.amount !== selection.amount) throw unavailable();
+    return { ...plan, tier: selection.tier, name: selection.name, benefits: selection.benefits };
+  }
+
+  async function validateConfiguredPortal(service) {
     const portal = mode(await service.stripe('GET', `/billing_portal/configurations/${config.portalId}`), config);
+    if (portal.id !== config.portalId) throw unavailable();
     validatePortal(portal);
-    return plan;
+  }
+
+  async function listPlans(service) {
+    await validateConfiguredPortal(service);
+    const plans = await Promise.all(config.checkoutPlans.map(plan => validatedPlan(service, plan)));
+    return config.tierMode ? { enabled: true, plans } : plans[0];
   }
 
   async function customer(service, user, context, create) {
@@ -90,9 +102,13 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
     return customerId;
   }
 
-  async function checkout(service, user) {
+  async function checkout(service, user, tier) {
     if (!config.enabled) throw unavailable();
-    await configuredPlan(service);
+    const selection = config.checkoutPlans.find(plan => plan.tier === (tier ?? null));
+    if (!selection) throw new AdError(400, 'unknown_tier', 'Choose an available advertising tier.');
+    const { priceId } = selection;
+    await validatedPlan(service, selection);
+    await validateConfiguredPortal(service);
     return withLease(service, user.id, async () => {
       const context = await getContext(service, user.id);
       const campaign = campaignFor(context, user.id);
@@ -108,10 +124,11 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
       const resume = open[0] || null;
       if (resume) {
         if (resume.mode !== 'subscription' || resume.metadata?.owner_id !== user.id ||
-            resume.metadata?.campaign_id !== campaign.id || resume.metadata?.price_id !== config.priceId ||
+            resume.metadata?.campaign_id !== campaign.id || resume.metadata?.price_id !== priceId ||
+            (resume.metadata?.tier ?? null) !== selection.tier ||
             !id(resume.id, 'cs')) throw conflict();
         const lines = await service.stripe('GET', `/checkout/sessions/${resume.id}/line_items`, { limit: 100 });
-        if (lines.has_more || lines.data?.length !== 1 || objectId(lines.data[0]?.price) !== config.priceId ||
+        if (lines.has_more || lines.data?.length !== 1 || objectId(lines.data[0]?.price) !== priceId ||
             lines.data[0]?.quantity !== 1) throw conflict();
       }
       const resumedSubscription = objectId(resume?.subscription);
@@ -135,17 +152,18 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
       if (newest && !id(priorId, 'cs')) throw new Error('Invalid session.');
       const parameters = {
         mode: 'subscription', customer: customerId, client_reference_id: user.id,
-        'line_items[0][price]': config.priceId, 'line_items[0][quantity]': 1,
+        'line_items[0][price]': priceId, 'line_items[0][quantity]': 1,
         'payment_method_types[0]': 'card',
         success_url: `${config.siteOrigin}/?advertising=success#member`,
         cancel_url: `${config.siteOrigin}/?advertising=canceled#member`,
-        'metadata[owner_id]': user.id, 'metadata[campaign_id]': campaign.id, 'metadata[price_id]': config.priceId,
+        'metadata[owner_id]': user.id, 'metadata[campaign_id]': campaign.id, 'metadata[price_id]': priceId,
         'subscription_data[metadata][owner_id]': user.id,
         'subscription_data[metadata][campaign_id]': campaign.id,
-        'subscription_data[metadata][price_id]': config.priceId
+        'subscription_data[metadata][price_id]': priceId,
+        ...(selection.tier ? { 'metadata[tier]': selection.tier, 'subscription_data[metadata][tier]': selection.tier } : {})
       };
       const session = mode(await service.stripe('POST', '/checkout/sessions', parameters,
-        `ad-checkout-${campaign.id}-${config.priceId}-${priorId}`), config);
+        `ad-checkout-${campaign.id}-${priceId}-${priorId}`), config);
       return { url: stripeHostedUrl(session.url, 'checkout.stripe.com') };
     });
   }
@@ -153,8 +171,7 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
   async function portal(service, user) {
     // Cancellation remains available while new advertising sales are disabled.
     if (!config.stripeKey || !config.portalId || !config.siteOrigin) throw unavailable();
-    const portalConfiguration = mode(await service.stripe('GET', `/billing_portal/configurations/${config.portalId}`), config);
-    validatePortal(portalConfiguration);
+    await validateConfiguredPortal(service);
     const context = await getContext(service, user.id);
     const customerId = await customer(service, user, context, false);
     const session = await service.stripe('POST', '/billing_portal/sessions', {
@@ -173,9 +190,9 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
       if (!['plan', 'checkout', 'portal'].includes(body.action)) throw new AdError(400, 'unknown_action', 'Choose an advertising action.');
       if (body.action === 'plan' && !config.enabled) return jsonResponse(pendingPlan, 200, requestOrigin);
       const service = newService();
-      if (body.action === 'plan') return jsonResponse(await configuredPlan(service), 200, requestOrigin);
+      if (body.action === 'plan') return jsonResponse(await listPlans(service), 200, requestOrigin);
       const user = await verifiedUser(request, service.getUser);
-      return jsonResponse(await (body.action === 'checkout' ? checkout(service, user) : portal(service, user)), 200, requestOrigin);
+      return jsonResponse(await (body.action === 'checkout' ? checkout(service, user, body.tier) : portal(service, user)), 200, requestOrigin);
     } catch (error) { return publicError(error, requestOrigin); }
   }
 
@@ -224,7 +241,7 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
   async function webhook(request) {
     try {
       if (request.method !== 'POST') return jsonResponse({ error: 'Use POST.' }, 405);
-      if (!config.webhookSecret || !config.stripeKey || !config.priceId) throw unavailable();
+      if (!config.webhookSecret || !config.stripeKey || !config.priceIds.length) throw unavailable();
       const raw = await readBody(request, 1_048_576);
       if (!await verifyStripeSignature(raw, request.headers.get('stripe-signature'), config.webhookSecret, Math.floor(now() / 1000))) {
         return jsonResponse({ error: 'Invalid webhook signature.' }, 400);
@@ -257,7 +274,14 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
         const customerRecord = mode(await service.stripe('GET', `/customers/${customerId}`), config);
         if (customerRecord.deleted || customerRecord.id !== customerId || customerRecord.metadata?.owner_id !== owner ||
             customerRecord.metadata?.purpose !== 'coinxchange_advertising') throw new Error('Customer ownership mismatch.');
-        const snapshot = subscriptionSnapshot(subscription, config.priceId);
+        const actual = objectId(subscription.items?.data?.[0]?.price);
+        const matched = config.reconciliationPlans.find(plan => plan.priceId === actual);
+        const metadata = subscription.metadata;
+        const tierMatches = matched && metadata?.tier === matched.tier && metadata?.price_id === actual;
+        const legacyMatches = actual === config.legacyPriceId && (metadata?.tier ?? null) === null;
+        const snapshot = subscriptionSnapshot(subscription, tierMatches || legacyMatches ? actual : null);
+        // A terminal event still reconciles even if the billed item was retired.
+        if (!snapshot.priceId) snapshot.priceId = config.priceIds[0];
         const applied = await service.rpc('ad_sync_subscription', {
           p_event_id: event.id, p_event_created: event.created, p_owner_id: owner, p_campaign_id: campaignId,
           p_subscription_id: subscriptionId, p_customer_id: customerId, p_price_id: snapshot.priceId,

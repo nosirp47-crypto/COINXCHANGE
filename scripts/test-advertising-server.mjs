@@ -728,3 +728,83 @@ test('tracking database failures are retryable and never leak provider diagnosti
   await redacted(response);
   assert.equal(response.headers.get('Location'), null);
 });
+
+const tierFixtures = [
+  ['bronze', 'price_BronzeFixture', 1999],
+  ['silver', 'price_SilverFixture', 4999],
+  ['gold', 'price_GoldFixture', 9999]
+];
+const tierEnv = Object.fromEntries(tierFixtures.map(([tier, price]) =>
+  ['STRIPE_ADVERTISING_' + tier.toUpperCase() + '_PRICE_ID', price]));
+function tierHarness(extraEnv = {}, priceOverride = {}) {
+  return harness({ env: { ...tierEnv, ...extraEnv },
+    stripe(method, path, params, idempotency, fallback, state) {
+      const price = tierFixtures.find(([, id]) => path === '/prices/' + id);
+      if (method === 'GET' && price) return { ...state.price, id: price[1], unit_amount: price[2], ...priceOverride };
+      return fallback(method, path, params, idempotency);
+    } });
+}
+
+test('sandbox lists all tiers and Checkout binds only the server-selected exact Price', async () => {
+  const plans = (await body(await billing(tierHarness(), 'plan'))).plans;
+  assert.deepEqual(plans.map(p => [p.tier, p.amount]), tierFixtures.map(([tier, , amount]) => [tier, amount]));
+  for (const [tier, price] of tierFixtures) {
+    const h = tierHarness();
+    await body(await billing(h, 'checkout', { tier, price: 'price_Untrusted' }));
+    const [call] = stripeCalls(h, '/checkout/sessions', 'POST');
+    assert.equal(call.parameters['line_items[0][price]'], price);
+    assert.equal(call.parameters['subscription_data[metadata][price_id]'], price);
+    assert.equal(call.parameters['subscription_data[metadata][tier]'], tier);
+    assert.ok(call.idempotency.includes(price));
+  }
+  const h = tierHarness();
+  await errorCode(await billing(h, 'checkout', { tier: 'price_Untrusted' }), 400, 'unknown_tier');
+  assert.equal(stripeCalls(h, '/checkout/sessions', 'POST').length, 0);
+});
+
+test('tier checkout rejects wrong pricing, partial or duplicate catalogs, and live keys', async () => {
+  await errorCode(await billing(tierHarness({}, { unit_amount: 100 }), 'checkout', { tier: 'gold' }), 503, 'plan_unavailable');
+  for (const env of [
+    { STRIPE_ADVERTISING_SILVER_PRICE_ID: '' },
+    { STRIPE_ADVERTISING_SILVER_PRICE_ID: tierFixtures[0][1] },
+    { STRIPE_SECRET_KEY: 'sk_live_SyntheticFixture' }
+  ]) {
+    const h = tierHarness(env);
+    assert.equal((await body(await billing(h, 'plan'))).enabled, false);
+    await errorCode(await billing(h, 'checkout', { tier: 'gold' }), 503, 'plan_unavailable');
+    assert.equal(stripeCalls(h, '/checkout/sessions', 'POST').length, 0);
+  }
+});
+
+test('tier Checkout resumes only the same campaign, tier and exact line item', async () => {
+  const [tier, price] = tierFixtures[1];
+  const h = tierHarness();
+  h.state.sessions = [session({ metadata: { owner_id: OWNER, campaign_id: AD, price_id: price, tier } })];
+  h.state.lineItems = { data: [{ price, quantity: 1 }], has_more: false };
+  await errorCode(await billing(h, 'checkout', { tier: 'gold' }), 409, 'subscription_exists');
+  assert.equal((await body(await billing(h, 'checkout', { tier }))).url, h.state.sessions[0].url);
+  h.state.lineItems.data[0].price = tierFixtures[2][1];
+  await errorCode(await billing(h, 'checkout', { tier }), 409, 'subscription_exists');
+  assert.equal(stripeCalls(h, '/checkout/sessions', 'POST').length, 0);
+});
+
+test('tier-aware renewal grants paid time only for matching metadata and priced invoice, even when sales are off', async () => {
+  for (const [tier, price] of tierFixtures) {
+    for (const matches of [true, false]) {
+      const h = tierHarness({ ADVERTISING_ENABLED: 'false' });
+      const sub = subscription();
+      sub.metadata = { owner_id: OWNER, campaign_id: AD, price_id: price, tier: matches ? tier : 'other' };
+      sub.items.data[0].price = price;
+      sub.latest_invoice.lines.data[0].pricing.price_details.price = price;
+      h.state.latestSubscription = sub;
+      const invoiceEvent = event({ type: 'invoice.paid', data: { object: sub.latest_invoice } });
+      assert.equal((await body(await h.handlers.webhook(signedWebhook(invoiceEvent)))).applied, true);
+      const [sync] = rpcCalls(h, 'ad_sync_subscription');
+      assert.equal(sync.parameters.p_price_id, price);
+      assert.equal(sync.parameters.p_status, matches ? 'active' : 'paused');
+      assert.equal(sync.parameters.p_paid_through, matches ? new Date(END * 1000).toISOString() : null);
+      assert.equal((await body(await h.handlers.webhook(signedWebhook(invoiceEvent)))).applied, false);
+      await body(await billing(h, 'portal'));
+    }
+  }
+});

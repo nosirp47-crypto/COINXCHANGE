@@ -85,7 +85,7 @@ async function harness(page, overrides = {}, configuration = { supabaseUrl, publ
         throw new Error('Unexpected RPC ' + name);
       },
       functions: { invoke: async (name, { body }) => {
-        window.adState.calls.push({ name, action: body.action });
+        window.adState.calls.push({ name, action: body.action, ...(body.tier ? { tier: body.tier } : {}) });
         if (body.action === 'plan') return { data: copy(window.adState.plan), error: null };
         const result = copy(window.adState.billingResponse);
         if (window.adState.holdBilling) await new Promise(resolve => { window.adResolveBilling = resolve; });
@@ -369,4 +369,27 @@ test('Advertise here opens signup for a guest and the private dashboard for a si
   await page.getByRole('button', { name: 'Advertise here', exact: true }).click();
   await expect(page.locator('#member')).toBeVisible();
   await expect(page.locator('#advertiserTitle')).toBeFocused();
+});
+
+test('the advertiser explicitly selects a tier before checkout and sends only its name', async ({ page }) => {
+  await harness(page, {
+    dashboard: { ...dashboard, campaign },
+    plan: { enabled: true, plans: [
+      { ...plan, tier: 'bronze', name: 'Bronze', amount: 1999, benefits: 'Standard rotation' },
+      { ...plan, tier: 'silver', name: 'Silver', amount: 4999, benefits: 'Featured listing' },
+      { ...plan, tier: 'gold', name: 'Gold', amount: 9999, benefits: 'Priority placement' }
+    ] }
+  });
+  const checkout = page.locator('[data-ad-checkout]');
+  const selector = page.getByLabel('Advertising tier', { exact: true });
+  await expect(checkout).toBeDisabled();
+  await expect(selector.locator('option')).toHaveCount(4);
+  await selector.selectOption('silver');
+  await expect(page.locator('[data-ad-plan]')).toContainText(/Silver.*49\.99/);
+  await expect(page.locator('#adTierBenefits')).toHaveText('Featured listing');
+  await expect(checkout).toBeEnabled();
+  await checkout.click();
+  await expect(page.locator('[data-ad-status]')).toContainText('Billing could not be opened');
+  expect((await calls(page, 'advertising-billing')).filter(call => call.action === 'checkout'))
+    .toEqual([{ name: 'advertising-billing', action: 'checkout', tier: 'silver' }]);
 });

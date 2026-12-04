@@ -194,6 +194,11 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     <p class="ad-status" role="status" aria-live="polite" data-ad-status></p>
     <div data-ad-content hidden>
       <p class="ad-plan" data-ad-plan>Monthly subscriptions are not available yet.</p>
+      <div data-ad-tiers hidden>
+        <label for="adTier">Advertising tier</label>
+        <select id="adTier" aria-describedby="adTierBenefits"></select>
+        <p id="adTierBenefits" class="tiny"></p>
+      </div>
       <form class="ad-form" id="advertiserCampaignForm">
         <label for="adBusinessName">Business name<input id="adBusinessName" name="business_name" maxlength="80" autocomplete="organization" required></label>
         <label for="adHeadline">Ad headline<input id="adHeadline" name="headline" maxlength="100" required></label>
@@ -239,6 +244,9 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
   const status = find('[data-ad-status]');
   const content = find('[data-ad-content]');
   const checkout = find('[data-ad-checkout]');
+  const tierGroup = find('[data-ad-tiers]');
+  const tierChoice = find('#adTier');
+  const tierBenefits = find('#adTierBenefits');
   const portal = find('[data-ad-portal]');
   const pause = find('[data-ad-pause]');
   const refresh = find('[data-ad-refresh]');
@@ -249,6 +257,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
   let generation = 0;
   let dashboard = null;
   let plan = null;
+  let plans = [];
   let dirty = false;
   let busy = false;
   let active = false;
@@ -258,14 +267,43 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     status.dataset.error = String(error);
   }
 
+  function selectedPlan() {
+    return plans.length ? plans.find(item => item.tier === tierChoice.value) : plan;
+  }
+
+  function renderPlans() {
+    tierGroup.hidden = plans.length === 0;
+    if (plans.length) {
+      const previous = tierChoice.value;
+      const placeholder = element('option', 'Choose a tier');
+      placeholder.value = '';
+      tierChoice.replaceChildren(placeholder, ...plans.map(item => {
+        const option = element('option', item.name + ' · ' + monthlyPrice(item));
+        option.value = item.tier;
+        return option;
+      }));
+      tierChoice.value = plans.some(item => item.tier === previous) ? previous : '';
+    }
+    renderPlan();
+  }
+
+  function renderPlan() {
+    const selected = selectedPlan();
+    const price = monthlyPrice(selected);
+    find('[data-ad-plan]').textContent = price ? selected.name + ' · ' + price :
+      plans.length ? 'Choose a monthly advertising tier.' : 'Monthly subscriptions are not available yet.';
+    tierBenefits.textContent = selected?.tier ? selected.benefits : '';
+  }
+
   function canCheckout() {
-    return dashboard?.campaign?.review_status === 'approved' && Boolean(monthlyPrice(plan)) && !dirty &&
+    return dashboard?.campaign?.review_status === 'approved' && Boolean(monthlyPrice(selectedPlan())) && !dirty &&
       ['not_started', 'canceled', 'incomplete_expired'].includes(dashboard.billing.status);
   }
 
   function controls() {
     form.querySelectorAll('input,textarea').forEach(node => { node.disabled = busy || !dashboard; });
     save.disabled = busy || !dashboard || (Boolean(dashboard.campaign) && !dirty);
+    tierChoice.disabled = busy || !plans.length;
     checkout.disabled = busy || !active || !canCheckout();
     portal.disabled = busy || !dashboard || dashboard.billing.status === 'not_started';
     pause.disabled = busy || !dashboard?.campaign;
@@ -278,6 +316,10 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     active = false;
     dashboard = null;
     plan = null;
+    plans = [];
+    tierChoice.replaceChildren();
+    tierGroup.hidden = true;
+    tierBenefits.textContent = '';
     dirty = false;
     busy = false;
     panel.hidden = true;
@@ -300,8 +342,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     const { campaign, billing, metrics } = dashboard;
     fieldNames.forEach(name => { form.elements.namedItem(name).value = campaign?.[name] || ''; });
     save.textContent = campaign ? 'Save and submit for review' : 'Submit for review';
-    const price = monthlyPrice(plan);
-    find('[data-ad-plan]').textContent = price ? plan.name + ' · ' + price : 'Monthly subscriptions are not available yet.';
+    renderPlans();
     find('[data-ad-review]').textContent = campaign ? readableStatus(campaign.review_status) : 'Not submitted';
     find('[data-ad-review-note]').textContent = campaign?.review_note ? 'Review note: ' + campaign.review_note : '';
     find('[data-ad-billing]').textContent = readableStatus(billing.status);
@@ -395,7 +436,14 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     if (epoch !== generation || !active) return;
     busy = false;
     const value = index => results[index].status === 'fulfilled' && !results[index].value?.error ? results[index].value?.data : null;
-    plan = value(1);
+    const catalog = value(1);
+    if (catalog?.enabled === true && Array.isArray(catalog.plans)) {
+      const tiers = ['bronze', 'silver', 'gold'];
+      if (catalog.plans.length === tiers.length && tiers.every(tier => catalog.plans.filter(item =>
+        item?.tier === tier && monthlyPrice(item) && text(item.benefits, 240)).length === 1)) {
+        plans = tiers.map(tier => catalog.plans.find(item => item.tier === tier));
+      }
+    } else plan = catalog;
     const data = value(0);
     if (validDashboard(data)) {
       dashboard = data;
@@ -438,11 +486,12 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
   async function openBilling(action) {
     if (!active || busy || !dashboard || (action === 'checkout' ? !canCheckout() : dashboard.billing.status === 'not_started')) return;
     const epoch = generation;
+    const tier = action === 'checkout' ? selectedPlan()?.tier : null;
     busy = true;
     message('Opening secure billing…');
     controls();
     try {
-      const { data, error } = await client.functions.invoke('advertising-billing', { body: { action } });
+      const { data, error } = await client.functions.invoke('advertising-billing', { body: { action, ...(tier ? { tier } : {}) } });
       if (epoch !== generation || !active) return;
       if (error) throw error;
       const destination = httpsUrl(data?.url);
@@ -474,6 +523,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
     void mutate('save_ad_campaign', Object.fromEntries(Object.entries(values).map(([name, value]) => ['p_' + name, value])), 'Your campaign could not be saved. Please refresh and try again.');
   });
   refresh.addEventListener('click', () => { if (active && !busy) void load(); });
+  tierChoice.addEventListener('change', () => { renderPlan(); controls(); });
   checkout.addEventListener('click', () => void openBilling('checkout'));
   portal.addEventListener('click', () => void openBilling('portal'));
   pause.addEventListener('click', () => {

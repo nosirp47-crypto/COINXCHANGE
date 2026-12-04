@@ -1,5 +1,11 @@
 // Shared by the Edge Functions and local tests. No browser credentials or payment data live here.
 export const STRIPE_VERSION = '2025-03-31.basil';
+const TIERS = Object.freeze([
+  { tier: 'bronze', name: 'Bronze', amount: 1999, benefits: 'Standard rotation and basic reporting' },
+  { tier: 'silver', name: 'Silver', amount: 4999, benefits: 'Featured listing, increased rotation, and detailed reporting' },
+  { tier: 'gold', name: 'Gold', amount: 9999, benefits: 'Priority placement, homepage exposure, and premium recognition' }
+].map(Object.freeze));
+const validPriceId = value => typeof value === 'string' && /^price_[A-Za-z0-9]+$/.test(value);
 export const TOKEN_LIFETIME_SECONDS = 600;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const encoder = new TextEncoder();
@@ -34,8 +40,19 @@ export function advertisingConfig(env) {
   const allowedOrigins = new Set((env.ADVERTISING_ALLOWED_ORIGINS || '').split(',')
     .map(value => origin(value.trim())).filter(Boolean));
   if (siteOrigin) allowedOrigins.add(siteOrigin);
-  const priceId = /^price_[A-Za-z0-9]+$/.test(env.STRIPE_ADVERTISING_PRICE_ID || '')
-    ? env.STRIPE_ADVERTISING_PRICE_ID : null;
+  const legacyPriceId = validPriceId(env.STRIPE_ADVERTISING_PRICE_ID) ? env.STRIPE_ADVERTISING_PRICE_ID : null;
+  const configured = TIERS.map(tier => ({ ...tier, priceId: env[`STRIPE_ADVERTISING_${tier.tier.toUpperCase()}_PRICE_ID`] }));
+  const tierMode = configured.some(tier => tier.priceId != null && tier.priceId !== '');
+  const completeCatalog = configured.every(tier => validPriceId(tier.priceId)) &&
+    new Set(configured.map(tier => tier.priceId)).size === TIERS.length;
+  const checkoutPlans = Object.freeze((tierMode ? (completeCatalog ? configured : []) :
+    (legacyPriceId ? [{ tier: null, priceId: legacyPriceId }] : [])).map(Object.freeze));
+  // Reconcile correctly configured prices even when sales are disabled or the
+  // complete catalog is not ready. Never use a duplicated mapping.
+  const reconciliationPlans = Object.freeze(configured.filter(plan => validPriceId(plan.priceId) &&
+    configured.filter(other => other.priceId === plan.priceId).length === 1).map(Object.freeze));
+  const priceIds = Object.freeze([...new Set([...reconciliationPlans.map(plan => plan.priceId),
+    ...(legacyPriceId ? [legacyPriceId] : [])])]);
   const portalId = /^bpc_[A-Za-z0-9]+$/.test(env.STRIPE_ADVERTISING_PORTAL_CONFIGURATION_ID || '')
     ? env.STRIPE_ADVERTISING_PORTAL_CONFIGURATION_ID : null;
   const stripeKey = /^(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY || '')
@@ -44,11 +61,15 @@ export function advertisingConfig(env) {
     ? env.ADVERTISING_EVENT_SECRET : null;
   const webhookSecret = /^whsec_[A-Za-z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET || '')
     ? env.STRIPE_WEBHOOK_SECRET : null;
-  const enabled = env.ADVERTISING_ENABLED === 'true' && Boolean(siteOrigin && supabaseOrigin &&
-    priceId && portalId && stripeKey && eventSecret && webhookSecret && env.SUPABASE_SERVICE_ROLE_KEY);
-  return Object.freeze({ siteOrigin, supabaseOrigin, allowedOrigins, priceId, portalId,
+  // Three-tier selection is sandbox-only until placement and reporting
+  // entitlements are implemented and reviewed. Existing billing management
+  // and webhook reconciliation stay available even when sales are closed.
+  const liveMode = stripeKey ? stripeKey.includes('_live_') : null;
+  const enabled = (!tierMode || liveMode === false) && env.ADVERTISING_ENABLED === 'true' && Boolean(siteOrigin && supabaseOrigin &&
+    checkoutPlans.length && portalId && stripeKey && eventSecret && webhookSecret && env.SUPABASE_SERVICE_ROLE_KEY);
+  return Object.freeze({ siteOrigin, supabaseOrigin, allowedOrigins, legacyPriceId, tierMode, checkoutPlans, reconciliationPlans, priceIds, portalId,
     stripeKey, eventSecret, webhookSecret, enabled,
-    liveMode: stripeKey ? stripeKey.includes('_live_') : null });
+    liveMode });
 }
 
 export function jsonResponse(body, status = 200, requestOrigin = null) {
@@ -227,7 +248,7 @@ export function epochIso(value) {
 export function subscriptionSnapshot(subscription, priceId) {
   const items = subscription?.items?.data;
   const item = Array.isArray(items) && items.length === 1 ? items[0] : null;
-  const eligiblePlan = item && objectId(item.price) === priceId && item.quantity === 1 &&
+  const eligiblePlan = priceId && item && objectId(item.price) === priceId && item.quantity === 1 &&
     subscription.items.has_more !== true;
   const periodEnd = epochIso(item?.current_period_end);
   const invoice = subscription?.latest_invoice;
