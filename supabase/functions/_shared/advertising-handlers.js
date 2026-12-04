@@ -48,6 +48,15 @@ async function listAll(service, path, parameters) {
   throw new Error('Account requires billing review.');
 }
 
+// Internal sandbox weights make Silver more frequent and Gold highest in
+// the existing homepage placement. Do not market these as delivery guarantees.
+const rotationWeight = tier => tier === 'gold' ? 3 : tier === 'silver' ? 2 : 1;
+export function selectHomepageSponsor(candidates, random) {
+  const total = candidates.reduce((sum, ad) => sum + rotationWeight(ad.tier), 0);
+  let ticket = Math.floor(random * total);
+  return candidates.find(ad => (ticket -= rotationWeight(ad.tier)) < 0);
+}
+
 export function createAdvertisingHandlers({ env, services, now = () => Date.now(), newNonce = () => crypto.randomUUID() }) {
   const config = advertisingConfig(env);
   const newService = () => services({ deadline: now() + 45_000, now });
@@ -220,11 +229,13 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
             typeof ad[key] === 'string' && ad[key].trim().length > 0 && ad[key].length <= max));
         if (!safe.length) return jsonResponse({ ad: null }, 200, requestOrigin);
         const number = crypto.getRandomValues(new Uint32Array(1))[0];
-        const chosen = safe[number % safe.length];
+        const chosen = selectHomepageSponsor(safe, number / 2 ** 32);
         const token = await mintAdToken(chosen, config.eventSecret, Math.floor(now() / 1000), newNonce());
         const click = new URL('/functions/v1/advertising-events', config.supabaseOrigin);
         click.searchParams.set('action', 'click'); click.searchParams.set('token', token);
-        const ad = { id: chosen.id, business_name: chosen.business_name, headline: chosen.headline, body: chosen.body };
+        const recognition = chosen.tier === 'gold' ? 'premium' : chosen.tier === 'silver' ? 'featured' : null;
+        const ad = { id: chosen.id, business_name: chosen.business_name, headline: chosen.headline, body: chosen.body,
+          ...(recognition ? { recognition } : {}) };
         return jsonResponse({ ad, impressionToken: token, clickUrl: click.href }, 200, requestOrigin);
       }
       if (body.action === 'impression') {
@@ -282,11 +293,12 @@ export function createAdvertisingHandlers({ env, services, now = () => Date.now(
         const snapshot = subscriptionSnapshot(subscription, tierMatches || legacyMatches ? actual : null);
         // A terminal event still reconciles even if the billed item was retired.
         if (!snapshot.priceId) snapshot.priceId = config.priceIds[0];
-        const applied = await service.rpc('ad_sync_subscription', {
+        const applied = await service.rpc(config.tierMode ? 'ad_sync_subscription_tier' : 'ad_sync_subscription', {
           p_event_id: event.id, p_event_created: event.created, p_owner_id: owner, p_campaign_id: campaignId,
           p_subscription_id: subscriptionId, p_customer_id: customerId, p_price_id: snapshot.priceId,
           p_status: snapshot.status, p_current_period_end: snapshot.currentPeriodEnd,
-          p_cancel_at_period_end: snapshot.cancelAtPeriodEnd, p_paid_through: snapshot.paidThrough
+          p_cancel_at_period_end: snapshot.cancelAtPeriodEnd, p_paid_through: snapshot.paidThrough,
+          ...(config.tierMode ? { p_tier: tierMatches ? matched.tier : null } : {})
         });
         return jsonResponse({ received: true, applied: applied === true });
       });

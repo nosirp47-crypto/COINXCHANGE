@@ -17,7 +17,7 @@ const ids = {
 };
 const creative = ['Atlas Coins', 'Coins with history', 'Explore our collection of historic coins.', 'https://example.test/coins?source=ad#collection'];
 const authRpcs = ['advertiser_dashboard', 'save_ad_campaign', 'set_ad_paused', 'ad_review_queue', 'review_ad_campaign'];
-const serviceRpcs = ['ad_billing_context', 'ad_set_customer', 'ad_checkout_lock', 'ad_sync_subscription', 'ad_public_candidates', 'ad_record_event'];
+const serviceRpcs = ['ad_billing_context', 'ad_set_customer', 'ad_checkout_lock', 'ad_sync_subscription', 'ad_sync_subscription_tier', 'ad_public_candidates', 'ad_record_event'];
 const helperNames = ['ad_require_member', 'ad_require_founder', 'ad_require_service', 'ad_require_billable_owner', 'ad_campaign_json', 'ad_guard_account_deletion'];
 const tables = ['ad_campaigns', 'ad_customers', 'ad_subscriptions', 'ad_billing_events', 'ad_event_nonces', 'ad_daily_metrics'];
 let checks = 0;
@@ -86,7 +86,7 @@ try {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
     $$;
   `);
-  for (const migration of ['20261122000100_accounts_and_private_data.sql', '20261128074147_founder_signup_counts.sql', '20261129160321_monthly_advertising.sql']) {
+  for (const migration of ['20261122000100_accounts_and_private_data.sql', '20261128074147_founder_signup_counts.sql', '20261129160321_monthly_advertising.sql', '20261204064106_advertising_tier_benefits.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   for (const [name, id] of Object.entries(ids)) {
@@ -106,7 +106,7 @@ try {
       has_function_privilege('service_role', p.oid, 'execute') as service_execute
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname in ('public','coinxchange_private') and p.proname=any($1::text[])`, [[...authRpcs, ...serviceRpcs, ...helperNames]]);
-  equal(catalog.rows.length, 28, 'Only the defined RPC and helper functions are installed.');
+  equal(catalog.rows.length, 30, 'Only the defined RPC and helper functions are installed.');
   for (const fn of catalog.rows) {
     equal(fn.prosecdef, fn.nspname === 'coinxchange_private' && fn.proname !== 'ad_campaign_json', `${fn.proname} has the intended security mode.`);
     ok(fn.proconfig.some(value => value === 'search_path=""' || value === 'search_path='), `${fn.proname} fixes an empty search path.`);
@@ -140,7 +140,7 @@ try {
   await fails(() => rpc('review_ad_campaign', [ids.first, 'approved', 'self review', 1]));
   const empty = await rpc('advertiser_dashboard');
   equal(empty.campaign, null);
-  equal(empty.billing, { status: 'not_started', current_period_end: null, cancel_at_period_end: false, paid_through: null });
+  equal(empty.billing, { status: 'not_started', current_period_end: null, cancel_at_period_end: false, paid_through: null, tier: null });
   equal([empty.metrics.impressions, empty.metrics.clicks, empty.metrics.daily.length], [0, 0, 30]);
   equal(empty.metrics.daily.at(-1), { day: dates.today, impressions: 0, clicks: 0 });
   await fails(() => rpc('set_ad_paused', [true]), 'P0002');
@@ -259,7 +259,7 @@ try {
   await approve(firstCampaign.id);
   let publicAds = await candidates();
   equal(publicAds.length, 1);
-  equal(Object.keys(publicAds[0]).sort(), ['id', 'business_name', 'headline', 'body', 'destination_url'].sort(), 'Public data omits owners, billing, reviews, and metrics.');
+  equal(Object.keys(publicAds[0]).sort(), ['id', 'business_name', 'headline', 'body', 'destination_url', 'tier'].sort(), 'Public data omits owners, billing, reviews, and metrics.');
   equal(publicAds[0].id, firstCampaign.id);
   equal(await sync({ created: 1999, status: 'past_due' }), false, 'An older webhook cannot overwrite the current state.');
   equal((await rpc('ad_billing_context', [ids.first])).status, 'active');
@@ -398,7 +398,7 @@ try {
   `);
   publicAds = await candidates();
   equal(publicAds.length, 20, 'The serving RPC is bounded to 20 candidates.');
-  ok(publicAds.every(ad => Object.keys(ad).sort().join(',') === 'body,business_name,destination_url,headline,id'));
+  ok(publicAds.every(ad => Object.keys(ad).sort().join(',') === 'body,business_name,destination_url,headline,id,tier'));
   const sampledCampaigns = new Set();
   for (const seed of [0.1, 0.3, 0.6, 0.8]) {
     await db.query('select setseed($1)', [seed]);
@@ -407,6 +407,29 @@ try {
     for (const campaign of sample) sampledCampaigns.add(campaign.id);
   }
   ok(sampledCampaigns.size > 20, 'Sampling before the limit gives campaigns outside the first 20 UUIDs a chance to be served.');
+
+  // A fresh service-reconciled tier controls the report; daily history is not
+  // rewritten or exposed to Bronze. A stale redelivery cannot change its tier.
+  await as('postgres');
+  await db.exec("update coinxchange_private.ad_campaigns set is_paused=true where business_name='Local fixture'");
+  const tierEvent = ['evt_tier_bronze', 2500, ids.second, secondCampaign.id, 'sub_second',
+    'cus_second', 'price_configured_test', 'active', periodEnd, false, paidUntil, 'bronze'];
+  await as('authenticated', ids.second);
+  await fails(() => rpc('ad_sync_subscription_tier', tierEvent));
+  const historical = (await rpc('advertiser_dashboard')).metrics;
+  await as('service_role');
+  await fails(() => rpc('ad_sync_subscription_tier', [...tierEvent.slice(0, -1), 'unknown']), '22023');
+  equal(await rpc('ad_sync_subscription_tier', tierEvent), true);
+  equal(await rpc('ad_sync_subscription_tier', [...tierEvent.slice(0, -1), 'gold']), false);
+  await as('authenticated', ids.second);
+  const bronzeReport = await rpc('advertiser_dashboard');
+  equal(bronzeReport.billing.tier, 'bronze');
+  equal(bronzeReport.metrics, { ...historical, daily: [] });
+  await as('service_role');
+  equal(await rpc('ad_sync_subscription_tier', ['evt_tier_silver', 2501, ...tierEvent.slice(2, -1), 'silver']), true);
+  equal((await candidates()).find(ad => ad.id === secondCampaign.id).tier, 'silver');
+  await as('authenticated', ids.second);
+  equal((await rpc('advertiser_dashboard')).metrics, historical, 'Tier views preserve old aggregate totals and daily history.');
 
   // Billing remains cancelable after verification is revoked. Hard and soft
   // deletion require operator cleanup even after every subscription is terminal:
