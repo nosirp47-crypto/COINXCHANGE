@@ -46,6 +46,8 @@ jobs:
         run: npm run test:founder
       - name: Check Shared Community permissions and lifecycle
         run: node scripts/test-shared-community.mjs
+      - name: Check Community reporting permissions and reviewer lifecycle
+        run: node scripts/test-community-reporting.mjs
       - name: Check advertising authorization, metrics, and payment reconciliation
         id: advertising
         run: npm run test:advertising
