@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+const db = new PGlite();
+const IDs = [1,2,3].map(n => 'a0000000-0000-4000-8000-00000000000'+n);
+const schema = new URL('../supabase/migrations/', import.meta.url);
+const q = async (sql, ...p) => (await db.query(sql,p)).rows;
+const claims = (id, anonymous=false) => q("select set_config('request.jwt.claims',$1,false)",JSON.stringify({sub:id,is_anonymous:anonymous}));
+try {
+ await db.exec(`
+ create role anon; create role authenticated;
+ create schema auth; create table auth.users(id uuid primary key);
+ create function auth.jwt() returns jsonb language sql stable as $$ select current_setting('request.jwt.claims',true)::jsonb $$;
+ create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
+ grant usage on schema auth to authenticated;
+ `);
+ for(const id of IDs) await q('insert into auth.users values ($1)', id);
+ for(const name of ['20261201004720_shared_community_foundation.sql','20261205080000_community_reporting.sql'])
+   await db.exec(await readFile(new URL(name,schema),'utf8'));
+ await q('insert into coinxchange_private.community_reviewers values ($1)',IDs[2]);
+ await db.exec('set role authenticated');
+ await claims(IDs[0]);
+ const [{id:post}]=await q("insert into public.community_posts(body) values ('Old discussion') returning id");
+ const [{id:reply}]=await q("insert into public.community_replies(post_id,body) values ($1,'Exact target reply') returning id",post);
+ const [{id:sibling}]=await q("insert into public.community_replies(post_id,body) values ($1,'Keep sibling') returning id",post);
+ await claims(IDs[1],true);
+ await assert.rejects(q("select public.community_submit_report('reply',$1,'spam')",reply),{code:'42501'});
+ await claims(IDs[1]);
+ await assert.rejects(q("select public.community_report_queue()"),{code:'42501'});
+ await q("insert into public.community_likes(post_id) values ($1)",post);
+ await assert.rejects(q("select public.community_submit_report('reply',$1,'bad reason')",reply),{code:'22023'});
+ assert.equal((await q("select public.community_submit_report('reply',$1,'spam') as saved",reply))[0].saved,true);
+ await q("select public.community_submit_report('reply',$1,'spam')",reply);
+ await q("select public.community_submit_report('reply',$1,'other')",sibling);
+ await q("insert into public.community_posts(body) select 'New ' || n from generate_series(1,30) n");
+ await q("insert into public.community_replies(post_id,body) select $1, 'New ' || n from generate_series(1,50) n",post);
+ assert.ok(!(await q("select id from public.community_posts order by created_at desc limit 30")).some(x=>x.id===post));
+ assert.ok(!(await q("select id from public.community_replies where post_id=$1 order by created_at desc limit 50",post)).some(x=>x.id===reply));
+ await claims(IDs[2]);
+ const [{items}] = await q('select public.community_report_queue() as items');
+ assert.equal(items.length,2);
+ const primary=items.find(x=>x.target_body==='Exact target reply');
+ const gone=items.find(x=>x.target_body==='Keep sibling');
+ assert.equal(primary.post_body,'Old discussion');
+ assert.ok(!('reporter_id' in primary));
+ await claims(IDs[1]);
+ await assert.rejects(q("select public.community_resolve_report($1,'remove')",primary.id),{code:'42501'});
+ await claims(IDs[0]);
+ await q("delete from public.community_replies where id=$1",sibling);
+ await claims(IDs[2]);
+ assert.equal((await q("select public.community_resolve_report($1,'remove') as outcome",primary.id))[0].outcome,'removed');
+ assert.equal((await q("select public.community_resolve_report($1,'keep') as outcome",primary.id))[0].outcome,'removed');
+ assert.equal((await q("select public.community_resolve_report($1,'remove') as outcome",gone.id))[0].outcome,'already_removed');
+ await claims(IDs[1]);
+ assert.equal((await q('select id from public.community_replies where id=$1',reply)).length,0);
+ assert.equal((await q('select id from public.community_posts where id=$1',post)).length,1);
+ assert.equal((await q('select id from public.community_replies where post_id=$1',post)).length,50);
+ assert.equal((await q('select post_id from public.community_likes where post_id=$1',post)).length,1);
+ await db.exec('reset role');
+ assert.deepEqual((await q('select outcome from coinxchange_private.community_reports order by outcome')).map(x=>x.outcome),['already_removed','removed']);
+ // Rehearse frontend rollback by replaying the old client data contract with the additive migration still installed.
+ await db.exec('set role authenticated'); await claims(IDs[1]);
+ const [{id:rollbackPost}]=await q("insert into public.community_posts(body) values ('Old client still works') returning id");
+ assert.equal((await q('select body from public.community_posts where id=$1',rollbackPost))[0].body,'Old client still works');
+ console.log('PASS: reports beyond feed, reviewer access, exact removal, deduplication, already-gone resolution and additive rollback compatibility.');
+} finally { await db.close(); }

@@ -22,7 +22,7 @@ function publicConfig(config) {
     }
     if (payload.role !== 'anon') throw new Error('Privileged keys must never be used in a browser.');
   }
-  return { url: url.origin, key };
+  return { url: url.origin, key, enableAdvertisingUI: config.enableAdvertisingUI === true };
 }
 
 function unavailable() {
@@ -48,7 +48,7 @@ if (config && bridge) {
   });
 }
 
-async function startAccounts({ url, key }) {
+async function startAccounts({ url, key, enableAdvertisingUI }) {
   let client;
   let photoStore;
   let founderDashboard;
@@ -69,7 +69,7 @@ async function startAccounts({ url, key }) {
   const recoveryRequested = new URL(location.href).searchParams.get('account') === 'recovery';
   // Returning from billing only chooses a screen. All subscription state is
   // fetched from the authenticated server; a success query is never proof of payment.
-  let advertisingReturn = ['success', 'canceled', 'manage'].includes(new URL(location.href).searchParams.get('advertising'));
+  let advertisingReturn = enableAdvertisingUI && ['success', 'canceled', 'manage'].includes(new URL(location.href).searchParams.get('advertising'));
   let recovery = false;
   let recoveryUserId = null;
   let callbackFailed = false;
@@ -118,11 +118,11 @@ async function startAccounts({ url, key }) {
   };
 
   restoreGuest();
-  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }, { createAdvertising }, { createSharedCommunity }] = await Promise.all([
+  const [{ createClient }, { createPhotoStore }, { createFounderDashboard }, advertisingModule, { createSharedCommunity }] = await Promise.all([
     import('./vendor/supabase.js'),
     import('./collection-photos.js'),
     import('./founder-dashboard.js'),
-    import('./advertising.js'),
+    enableAdvertisingUI ? import('./advertising.js') : Promise.resolve(null),
     import('./shared-community.js')
   ]);
   client = createClient(url, key, {
@@ -131,7 +131,7 @@ async function startAccounts({ url, key }) {
   });
   photoStore = createPhotoStore(client);
   founderDashboard = createFounderDashboard(client);
-  advertising = createAdvertising(client, { supabaseUrl: url, publicKey: key });
+  advertising = advertisingModule?.createAdvertising(client, { supabaseUrl: url, publicKey: key });
   sharedCommunity = createSharedCommunity(client);
   attachForms();
 
@@ -326,7 +326,7 @@ async function startAccounts({ url, key }) {
         byId('homeStorageLabel').textContent = 'Saved to your account';
         status(byId('profileForm'), '');
         void founderDashboard.load();
-        void advertising.load();
+        void advertising?.load();
         sharedCommunity.load(owner);
       } catch {
         if (epoch !== generation || user?.id !== owner) return;

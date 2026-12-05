@@ -537,6 +537,7 @@ for (const feedId of ['socialFeed','homeFeed']) {
     .forEach(actions => actions.append(sharePostButton.cloneNode(true)));
 }
 
+if (window.COINXCHANGE_CONFIG?.enableAdvertisingUI === true) {
 const adSlot = document.createElement('aside');
 adSlot.id = 'coinxchangeAdSlot';
 adSlot.setAttribute('aria-label', 'Advertisement placement');
@@ -549,6 +550,7 @@ adSlot.querySelector('[data-advertise]').addEventListener('click', () => {
   if (signedIn) document.getElementById('advertiserTitle')?.focus();
 });
 document.getElementById('home').querySelector('.hero').after(adSlot);
+}
 const styles = document.createElement('style');
 styles.textContent = '.coin-research-panel,.coin-photo-save{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}' +
  '.coin-research-panel label,.coin-photo-save label{display:block;margin:8px 0}' +

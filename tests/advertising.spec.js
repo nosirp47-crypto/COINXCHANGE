@@ -104,7 +104,7 @@ async function calls(page, name) {
 
 // Use the actual app and Supabase browser SDK for navigation/auth integration.
 // Database authorization is exercised separately by the SQL contract tests.
-async function fullApp(page, signedIn = true) {
+async function fullApp(page, signedIn = true, advertisingEnabled = true, reviewer = false) {
   const now = Math.floor(Date.now() / 1000);
   const email = 'collector@example.test';
   const timestamp = '2026-11-22T14:00:00.000Z';
@@ -124,9 +124,12 @@ async function fullApp(page, signedIn = true) {
   const session = { access_token: accessToken, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'test-refresh-token', user };
   if (signedIn) await page.addInitScript(session => localStorage.setItem('sb-coinxchange-tests-auth-token', JSON.stringify(session)), session);
   const requests = [];
+  let removed = false;
+  const postId = '22222222-2222-4222-8222-222222222222';
+  const replyId = '33333333-3333-4333-8333-333333333333';
   await page.route('**/account-config.js', route => route.fulfill({
     contentType: 'text/javascript',
-    body: `window.COINXCHANGE_CONFIG = Object.freeze(${JSON.stringify({ supabaseUrl, supabasePublishableKey: publicKey })});`
+    body: `window.COINXCHANGE_CONFIG = Object.freeze(${JSON.stringify({ supabaseUrl, supabasePublishableKey: publicKey, enableAdvertisingUI:advertisingEnabled })});`
   }));
   await page.route(`${supabaseUrl}/**`, async route => {
     const request = route.request();
@@ -149,10 +152,17 @@ async function fullApp(page, signedIn = true) {
     if (['/rest/v1/rpc/ad_review_queue', '/rest/v1/rpc/founder_signup_counts'].includes(path)) return respond({ code: '42501', message: 'Founder authorization required' }, 403);
     if (path === '/functions/v1/advertising-billing' && body?.action === 'plan') return respond(plan);
     if (path === '/functions/v1/advertising-events' && body?.action === 'serve') return respond({ ad: null });
-    return respond({ message: 'Unexpected fixture request' }, 503);
+    if(path==='/rest/v1/community_posts') return respond([{id:postId,author_id:postId,body:'Synthetic pocket change discussion',created_at:timestamp}]);
+    if(path==='/rest/v1/community_replies') return respond(removed?[]:[{id:replyId,author_id:postId,body:'Synthetic exact reply',created_at:timestamp}]);
+    if(path==='/rest/v1/community_likes') return respond([]);
+    if(path==='/rest/v1/rpc/community_report_queue') return reviewer?respond(removed?[]:[{id:replyId,target_kind:'reply',reason:'spam',post_body:'Synthetic pocket change discussion',target_body:'Synthetic exact reply'}]):respond({code:'42501'},403);
+    if(path==='/rest/v1/rpc/community_submit_report') return respond(body.p_target===replyId && body.p_kind==='reply');
+    if(path==='/rest/v1/rpc/community_resolve_report' && reviewer) { removed=body.p_report===replyId&&body.p_action==='remove';return respond(removed?'removed':'kept'); }
+    return respond({ message: 'Unexpected fixture request' },503);
   });
   return requests;
 }
+
 
 test('missing and invalid configuration leave advertising dormant', async ({ page }) => {
   for (const configuration of [{}, { supabaseUrl, publicKey: 'invalid-browser-key' }, { supabaseUrl: 'http://provider.example', publicKey }]) {
@@ -429,4 +439,22 @@ test('premium and featured labels disclose each creative as sponsored', async ({
     // Use a fresh document and route table for the next synthetic creative.
     await page.unroute('**/advertising-harness');
   }
+});
+
+test('free collectors have no advertiser surfaces or requests', async ({page}) => {
+ const requests=await fullApp(page,true,false);
+ await page.goto('/coinxchange/?advertising=success');
+ await expect(page.locator('#accountState')).toHaveText(/private account storage/);
+ await page.evaluate(()=>window.go('home'));
+ await expect(page.getByRole('button',{name:'Advertise here',exact:true})).toHaveCount(0);
+ await expect(page.locator('#advertiserDashboard')).toHaveCount(0);
+ expect(requests.some(q=>/advertis|ad_review/.test(q.path))).toBe(false);
+ await page.evaluate(()=>window.go('social'));
+ await expect(page.getByText('Synthetic pocket change discussion',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Open report queue'})).toHaveCount(0);
+ await page.getByRole('button',{name:'View replies',exact:true}).click();
+ await page.getByRole('button',{name:'Report reply',exact:true}).click();
+ await page.getByRole('button',{name:'Send report',exact:true}).click();
+ await expect(page.getByText('Report received for private review.')).toBeVisible();
+ expect(requests.some(q=>q.body?.p_target==='33333333-3333-4333-8333-333333333333'&&q.body?.p_kind==='reply')).toBe(true);
 });

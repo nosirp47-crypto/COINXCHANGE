@@ -61,7 +61,7 @@ function renderDiscussionThread(){let post=[...posts,...samplePosts].find(p=>Str
 document.getElementById('discussionContent').addEventListener('submit',e=>{if(e.target.id!=='replyForm')return;e.preventDefault();let post=[...posts,...samplePosts].find(p=>String(p.id)===String(activeDiscussionId));if(!post)return;let name=document.getElementById('replyName').value.trim(),text=document.getElementById('replyText').value.trim();if(!name||!text)return toast('Enter your display name and a reply');const nextReplies={...discussionReplies,[post.id]:[...(discussionReplies[post.id]||[]),{name,text}]};if(!save('cx_replies',nextReplies))return;discussionReplies=nextReplies;renderDiscussionThread();renderAll();toast('Reply saved in this browser')});
 document.getElementById('backToCommunity').onclick=()=>go('social');
 renderAll();
-</script><script src="discovery-collection-market.js"></script><script>
+</script><script src="account-config.js"></script><script src="discovery-collection-market.js"></script><script>
 (() => {
   const welcome = document.getElementById('welcomeScreen');
   const account = document.getElementById('accountScreen');
@@ -131,4 +131,4 @@ renderAll();
   });
   showWelcome(false);
 })();
-</script><script src="account-config.js"></script><script type="module" src="accounts.js"></script></body></html>
+</script><script type="module" src="accounts.js"></script></body></html>

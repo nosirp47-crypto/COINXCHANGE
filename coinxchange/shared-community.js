@@ -18,16 +18,19 @@ export function createSharedCommunity(client) {
     <h2>Latest Discussions</h2>
     <div class="actions"><button class="btn secondary" type="button" data-community-refresh>Refresh discussions</button></div>
     <p class="muted" aria-live="polite" data-community-status></p>
-    <div data-community-feed></div>`;
+    <div data-community-feed></div>
+    <section class="card" hidden data-community-review aria-label="Review reports"></section>`;
   guestFeed.after(panel);
   const form = panel.querySelector('form');
   const postBody = form.querySelector('textarea');
   const status = panel.querySelector('[data-community-status]');
   const feed = panel.querySelector('[data-community-feed]');
+  const review = panel.querySelector('[data-community-review]');
   let owner = null;
   let generation = 0;
   let busy = false;
   let selectedPost = null;
+  let reviewGeneration = 0;
 
   function node(tag, label, className) {
     const element = document.createElement(tag);
@@ -51,7 +54,103 @@ export function createSharedCommunity(client) {
 
   function setBusy(value) {
     busy = value;
-    panel.querySelectorAll('button, textarea').forEach(element => { element.disabled = value; });
+    panel.querySelectorAll('button, textarea, select').forEach(element => { element.disabled = value; });
+  }
+
+  function addReport(parent, kind, id) {
+    const report = node('form');
+    report.hidden = true;
+    const reason = node('select', '', 'field');
+    reason.setAttribute('aria-label', kind === 'reply' ? 'Reason for reporting reply' : 'Reason for reporting post');
+    for (const [value, label] of [['spam','Spam'], ['abuse','Harassment'], ['misleading','Misleading content'], ['other','Other']]) {
+      const option = node('option', label);
+      option.value = value;
+      reason.append(option);
+    }
+    const submit = node('button', 'Send report', 'btn secondary');
+    const toggle = button(kind === 'reply' ? 'Report reply' : 'Report post', () => {
+      if (busy) return;
+      report.hidden = !report.hidden;
+      toggle.setAttribute('aria-expanded', String(!report.hidden));
+      if (!report.hidden) reason.focus(); else toggle.focus();
+    });
+    toggle.setAttribute('aria-expanded', 'false');
+    report.append(reason, submit);
+    parent.append(toggle, report);
+    report.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!owner || busy) return;
+      const epoch = generation;
+      setBusy(true);
+      status.textContent = '';
+      try {
+        const saved = await request(client.rpc('community_submit_report', {p_kind:kind,p_target:id,p_reason:reason.value}));
+        if (epoch !== generation) return;
+        if (saved !== true) throw new Error('Report was not saved.');
+        status.textContent = 'Report received for private review.';
+        report.hidden = true;
+        toggle.setAttribute('aria-expanded','false');
+      } catch {
+        if (epoch === generation) status.textContent = 'Report not saved. The item may be gone or the reporting limit reached.';
+      } finally {
+        if (epoch === generation) {
+          setBusy(false);
+          if (report.hidden) toggle.focus();
+        }
+      }
+    });
+  }
+
+  async function loadReview(opened = false) {
+    const epoch = generation;
+    const ticket = ++reviewGeneration;
+    try {
+      const rows = await request(client.rpc('community_report_queue'));
+      if (epoch !== generation || ticket !== reviewGeneration || !Array.isArray(rows)) return;
+      review.replaceChildren(node('h3','Community reports'));
+      review.hidden = false;
+      if (!opened) {
+        review.append(button('Open report queue', () => void loadReview(true)));
+        return;
+      }
+      review.append(button('Close report queue', () => void loadReview(false)));
+      if (!rows.length) review.append(node('p','No pending reports.'));
+      for (const row of rows) {
+        const card = node('article','','item');
+        card.append(node('h4', row.target_kind === 'reply' ? 'Reported reply' : 'Reported post'),
+          node('p','Reason: ' + row.reason),
+          node('p',row.target_body ?? 'This item is no longer available.'));
+        if (row.target_kind === 'reply' && row.post_body) {
+          card.append(node('p','Parent discussion: ' + row.post_body));
+        }
+        for (const [action,label] of [['keep','Dismiss report'], ['remove',row.target_kind === 'reply' ? 'Remove reported reply' : 'Remove post and its replies']]) {
+          if (action === 'keep' && row.target_body === null) continue;
+          card.append(button(row.target_body === null ? 'Resolve as already gone' : label, async () => {
+            if (busy || !owner || epoch !== generation) return;
+            if (action === 'remove' && row.target_body !== null && !window.confirm(label + '?')) return;
+            setBusy(true);
+            try {
+              await request(client.rpc('community_resolve_report',{p_report:row.id,p_action:action}));
+              if (epoch !== generation) return;
+              await loadReview(true);
+              if (epoch === generation) {
+                status.textContent = 'Report resolved.';
+                await refresh();
+              }
+            } catch {
+              if (epoch === generation) status.textContent = 'Could not finish updating the report view. Refresh and check before retrying.';
+            } finally { if (epoch === generation) setBusy(false); }
+          }));
+        }
+        review.append(card);
+      }
+    } catch {
+      if (epoch === generation && ticket === reviewGeneration) {
+        review.hidden = true;
+        review.replaceChildren();
+        if (opened) status.textContent = 'The report queue is unavailable.';
+      }
+    }
   }
 
   async function refresh() {
@@ -86,6 +185,7 @@ export function createSharedCommunity(client) {
           void run(() => request(client.from('community_posts').delete().eq('id', post.id)));
         }
       }));
+      if (post.author_id !== member) addReport(actions, 'post', post.id);
       card.append(actions);
       if (post === opened) {
         const like = button(myLike ? 'Unlike' : 'Like', () => void run(() => request(myLike
@@ -115,6 +215,7 @@ export function createSharedCommunity(client) {
               void run(() => request(client.from('community_replies').delete().eq('id', entry.id)));
             }
           }));
+          if (entry.author_id !== member) addReport(item, 'reply', entry.id);
           card.append(item);
         }
       }
@@ -160,6 +261,8 @@ export function createSharedCommunity(client) {
     owner = null;
     selectedPost = null;
     feed.replaceChildren();
+    review.replaceChildren();
+    review.hidden = true;
     form.reset();
     status.textContent = '';
     setBusy(false);
@@ -182,6 +285,7 @@ export function createSharedCommunity(client) {
       panel.hidden = false;
       introduction.textContent = 'Share a find or ask a question. Signed-in members can read your posts and replies.';
       void run();
+      void loadReview();
     }
   });
 }

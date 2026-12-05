@@ -47,7 +47,7 @@ try {
   await writeFile(path.join(temporary, 'account-config.js'),
     '// Separate COINXCHANGE staging project; public browser key only.\n' +
     'window.COINXCHANGE_CONFIG = Object.freeze(' + JSON.stringify({
-      supabaseUrl: url, supabasePublishableKey: key
+      supabaseUrl: url, supabasePublishableKey: key, enableAdvertisingUI: true
     }, null, 2) + ');\n');
   await writeFile(path.join(temporary, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   await writeFile(path.join(temporary, '_headers'),
