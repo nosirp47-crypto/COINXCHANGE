@@ -190,7 +190,7 @@ export function createAdvertising(client, { supabaseUrl, publicKey } = {}) {
   panel.hidden = true;
   panel.setAttribute('aria-labelledby', 'advertiserTitle');
   panel.innerHTML = `
-    <h2 id="advertiserTitle" class="ad-heading" tabindex="-1">Advertise with COINXCHANGE</h2>
+    <h2 id="advertiserTitle" class="ad-heading" tabindex="-1">Advertise with MYCOINXCHANGE</h2>
     <p class="ad-intro">Reach collectors with a text advertisement. Submit your campaign for review, then start a monthly subscription after approval. Your first payment and approval are both required before your ad can appear.</p>
     <p class="ad-status" role="status" aria-live="polite" data-ad-status></p>
     <div data-ad-content hidden>

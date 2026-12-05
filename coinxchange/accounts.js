@@ -198,7 +198,7 @@ async function startAccounts({ url, key, enableAdvertisingUI }) {
     if (error?.status === 429 || code.includes('rate_limit')) {
       message = 'Too many attempts. Please wait a few minutes and try again.';
     } else if (code === 'email_not_confirmed') {
-      message = 'Please confirm your email using the message from COINXCHANGE, then sign in.';
+      message = 'Please confirm your email using the message from MYCOINXCHANGE, then sign in.';
     } else if (code === 'invalid_credentials' || error?.status === 400) {
       message = 'We could not complete this request. Check your details or request a new account link.';
     } else if (code === 'weak_password') {

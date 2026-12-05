@@ -23,7 +23,7 @@ await page.goto(appPath);
       await page.reload();
       await expect(page.getByRole('heading', { name: /Every Coin Has a Story/ })).toBeVisible();
       await expect(page.locator('#welcomeScreen .phase-eyebrow'))
-        .toHaveText('COINXCHANGE — FOUNDER EDITION');
+        .toHaveText('MYCOINXCHANGE — FOUNDER EDITION');
       await expect(page.getByText('DISCOVER • CONNECT • COLLECT')).toBeVisible();
 
       const initialStorage = await page.evaluate(() => JSON.stringify(localStorage));

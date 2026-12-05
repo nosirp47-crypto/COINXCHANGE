@@ -12,7 +12,7 @@ export async function verifyDeployment(directory, mode, { requireClean = false }
   assert.ok(['visual', 'staging'].includes(mode), 'Choose the explicit visual or staging deployment mode.');
   const root = path.resolve(directory);
   const html = await readFile(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /COINXCHANGE — FOUNDER EDITION/, 'Publish the Founder Edition directory, not the earlier root prototype.');
+  assert.match(html, /MYCOINXCHANGE — FOUNDER EDITION/, 'Publish the Founder Edition directory, not the earlier root prototype.');
 
   // Resolve actual HTML links as the host does at /. This catches output-directory
   // mistakes which /coinxchange/ browser tests cannot detect.

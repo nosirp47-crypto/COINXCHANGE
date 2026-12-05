@@ -40,7 +40,7 @@ try {
   const entries = await readdir(source, { withFileTypes: true });
   for (const entry of entries) {
     const include = entry.isFile() && (
-      entry.name === 'index.html' || entry.name.endsWith('.js') || entry.name === 'MVP_BLUEPRINT.md'
+      entry.name === 'index.html' || entry.name.endsWith('.js')
     ) || entry.isDirectory() && ['assets', 'vendor'].includes(entry.name);
     if (include) await cp(path.join(source, entry.name), path.join(temporary, entry.name), { recursive: true });
   }

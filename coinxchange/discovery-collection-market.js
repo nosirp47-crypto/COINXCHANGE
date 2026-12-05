@@ -486,7 +486,7 @@ shareControls.innerHTML = '<button class="btn secondary" id="shareDiscovery" typ
 document.getElementById('saveDiscovered').after(shareControls);
 document.getElementById('shareDiscovery').addEventListener('click', () => {
   if (!chosen) return toast('Select a coin to share first.');
-  void shareCoinxchange('COINXCHANGE coin research', chosen.name + ' — identification is unverified.');
+  void shareCoinxchange('MYCOINXCHANGE coin research', chosen.name + ' — identification is unverified.');
 });
 document.getElementById('tagDiscovery').addEventListener('click', () => {
   if (!chosen) return toast('Select a coin first.');
@@ -513,7 +513,7 @@ for (const feedId of ['socialFeed', 'homeFeed']) {
     const post = event.target.closest('.feedpost');
     if (!post || !event.target.matches('[data-cx-share]')) return;
     const body = post.querySelector('.postbody')?.textContent || '';
-    void shareCoinxchange('COINXCHANGE collector discussion', body);
+    void shareCoinxchange('MYCOINXCHANGE collector discussion', body);
   });
 }
 const sharePostButton = document.createElement('button');
