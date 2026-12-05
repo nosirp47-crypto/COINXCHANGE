@@ -23,7 +23,7 @@ test('the actual publish root loads the Founder Edition and the intended account
   });
 
   await page.goto('/');
-  await expect(page.locator('#welcomeScreen .phase-eyebrow')).toHaveText('COINXCHANGE — FOUNDER EDITION');
+  await expect(page.locator('#welcomeScreen .phase-eyebrow')).toHaveText('MYCOINXCHANGE — FOUNDER EDITION');
   await expect(page.getByRole('heading', { name: /Every Coin Has a Story/ })).toBeVisible();
   // No replacement of account-config.js: this tests the file which would be published.
   const project = await page.evaluate(() => window.COINXCHANGE_CONFIG?.supabaseUrl);
